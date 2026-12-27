@@ -6,6 +6,43 @@ public final class DeferredAudioHandleTest {
     public static void main(String[] args) throws Exception {
         verifyPreparedHandle();
         verifyLazyHandle();
+        verifySingleWorkerQueueAndSkipClosed();
+    }
+
+    private static void verifySingleWorkerQueueAndSkipClosed() throws Exception {
+        final java.util.Set<Thread> workerThreads = java.util.Collections.synchronizedSet(new java.util.HashSet<Thread>());
+        final Calls calls = new Calls();
+        final java.util.concurrent.CountDownLatch gate = new java.util.concurrent.CountDownLatch(1);
+        DeferredAudioHandle first = new DeferredAudioHandle(new DeferredAudioHandle.Renderer() {
+            public MiniJvmAudioBackend.Handle render() throws Exception {
+                workerThreads.add(Thread.currentThread());
+                gate.await();
+                calls.render++;
+                return new FakeHandle(calls);
+            }
+        }, true);
+        DeferredAudioHandle cancelled = new DeferredAudioHandle(new DeferredAudioHandle.Renderer() {
+            public MiniJvmAudioBackend.Handle render() {
+                workerThreads.add(Thread.currentThread());
+                calls.render += 100;
+                return new FakeHandle(calls);
+            }
+        }, true);
+        cancelled.close();
+        DeferredAudioHandle second = new DeferredAudioHandle(new DeferredAudioHandle.Renderer() {
+            public MiniJvmAudioBackend.Handle render() {
+                workerThreads.add(Thread.currentThread());
+                calls.render++;
+                return new FakeHandle(calls);
+            }
+        }, true);
+        gate.countDown();
+        long deadline = System.currentTimeMillis() + 2000;
+        while (calls.render < 2 && System.currentTimeMillis() < deadline) Thread.sleep(5);
+        if (calls.render != 2) throw new AssertionError("expected 2 renders (skipping closed task), got " + calls.render);
+        if (workerThreads.size() != 1) throw new AssertionError("expected single shared worker thread, got " + workerThreads.size());
+        first.close();
+        second.close();
     }
 
     private static void verifyPreparedHandle() throws Exception {

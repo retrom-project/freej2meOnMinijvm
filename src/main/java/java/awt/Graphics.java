@@ -13,6 +13,7 @@ public abstract class Graphics {
     protected int clipW;
     protected int clipH;
     protected int transX, transY;
+    protected final int[] clipScratch = new int[4];
 
     protected Color awtColor;
     protected Color backgroundColor;
@@ -152,65 +153,22 @@ public abstract class Graphics {
     }
 
     public synchronized void setClip(int x, int y, int w, int h) {
-        if ((w <= 0) || (h <= 0)) {
-            clipX = clipY = clipW = clipH = 0;
-            return;
-        }
         int imgW = (int) getPeer().getMaster().getW();
         int imgH = (int) getPeer().getMaster().getH();
-        int x1 = x + transX;
-        int y1 = y + transY;
-        int x2 = x1 + w;
-        int y2 = y1 + h;
-
-        if (x1 < 0) x1 = 0;
-        if (y1 < 0) y1 = 0;
-        if (x1 > imgW) x1 = imgW;
-        if (y1 > imgH) y1 = imgH;
-        if (x2 < 0) x2 = 0;
-        if (y2 < 0) y2 = 0;
-        if (x2 > imgW) x2 = imgW;
-        if (y2 > imgH) y2 = imgH;
-
-        clipX = x1;
-        clipY = y1;
-        clipW = x2 - x1;
-        clipH = y2 - y1;
+        org.mini.awt.ClipMath.setClip(x, y, w, h, transX, transY, imgW, imgH, clipScratch);
+        clipX = clipScratch[0];
+        clipY = clipScratch[1];
+        clipW = clipScratch[2];
+        clipH = clipScratch[3];
     }
 
 
     public synchronized void clipRect(int x, int y, int w, int h) {
-        if ((w <= 0) || (h <= 0)) {
-            clipW = clipH = 0;
-            return;
-        }
-        int x1 = x + transX;
-        int y1 = y + transY;
-        int x2 = x1 + w;
-        int y2 = y1 + h;
-
-        int cx1 = clipX;
-        int cy1 = clipY;
-
-        int cx2 = clipX + clipW;
-        int cy2 = clipY + clipH;
-
-        if (cx1 > x2 || cy1 > y2 || cx2 < x1 || cy2 < y1) {
-            clipW = clipH = 0;
-            return;
-        }
-
-        cx1 = cx1 > x1 ? cx1 : x1;
-        cy1 = cy1 > y1 ? cy1 : y1;
-
-        cx2 = cx2 > x2 ? x2 : cx2;
-        cy2 = cy2 > y2 ? y2 : cy2;
-
-        int cw = cx2 - cx1;
-        int ch = cy2 - cy1;
-
-        setClip(cx1 - transX, cy1 - transY, cw, ch);
-
+        org.mini.awt.ClipMath.clipRect(clipX, clipY, clipW, clipH, x, y, w, h, transX, transY, clipScratch);
+        clipX = clipScratch[0];
+        clipY = clipScratch[1];
+        clipW = clipScratch[2];
+        clipH = clipScratch[3];
     }
 
 

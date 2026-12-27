@@ -14,6 +14,8 @@ import java.util.List;
 
 public class EmuForm extends GForm implements GChildrenListener {
     J2meEmu app;
+    private boolean shiftEightAsStar;
+    private boolean shiftThreeAsPound;
     final static float LCD_W = 240f, LCD_H = 320f;
     String[] NUM_TAG = {
             "1", "abc 2", "def 3",//
@@ -214,148 +216,136 @@ public class EmuForm extends GForm implements GChildrenListener {
     @Override
     public void keyEventGlfw(int key, int scanCode, int action, int mods) {
         super.keyEventGlfw(key, scanCode, action, mods);
-        BrowserKeyMapper.Mapping browserMapping = BrowserKeyMapper.map(key, mods);
-        if (browserMapping != null) {
-            if (action == Glfw.GLFW_PRESS || action == Glfw.GLFW_RELEASE) {
-                dispathKeyEvent(action == Glfw.GLFW_PRESS, browserMapping.keyCode,
-                        browserMapping.character, browserMapping.location);
-            }
+        if (action != Glfw.GLFW_PRESS && action != Glfw.GLFW_RELEASE && action != Glfw.GLFW_REPEAT) {
             return;
         }
+        boolean pressed = action != Glfw.GLFW_RELEASE;
+        if (key == Glfw.GLFW_KEY_8) {
+            if (pressed) {
+                if ((mods & Glfw.GLFW_MOD_SHIFT) != 0 || (action == Glfw.GLFW_REPEAT && shiftEightAsStar)) {
+                    shiftEightAsStar = true;
+                    dispathKeyEvent(true, KeyEvent.VK_E, '*', KeyEvent.KEY_LOCATION_NUMPAD);
+                    return;
+                }
+            } else if (shiftEightAsStar) {
+                shiftEightAsStar = false;
+                dispathKeyEvent(false, KeyEvent.VK_E, '*', KeyEvent.KEY_LOCATION_NUMPAD);
+                return;
+            }
+        }
+        if (key == Glfw.GLFW_KEY_3) {
+            if (pressed) {
+                if ((mods & Glfw.GLFW_MOD_SHIFT) != 0 || (action == Glfw.GLFW_REPEAT && shiftThreeAsPound)) {
+                    shiftThreeAsPound = true;
+                    dispathKeyEvent(true, KeyEvent.VK_R, '#', KeyEvent.KEY_LOCATION_NUMPAD);
+                    return;
+                }
+            } else if (shiftThreeAsPound) {
+                shiftThreeAsPound = false;
+                dispathKeyEvent(false, KeyEvent.VK_R, '#', KeyEvent.KEY_LOCATION_NUMPAD);
+                return;
+            }
+        }
         switch (key) {
+            case Glfw.GLFW_KEY_BACKSPACE: {
+                dispathKeyEvent(pressed, KeyEvent.VK_A, KeyEvent.CHAR_UNDEFINED, KeyEvent.KEY_LOCATION_UNKNOWN);
+                break;
+            }
             case Glfw.GLFW_KEY_A:
             case Glfw.GLFW_KEY_LEFT: {
-                if (action == Glfw.GLFW_PRESS || action == Glfw.GLFW_RELEASE) {
-                    dispathKeyEvent(action == Glfw.GLFW_PRESS, KeyEvent.VK_LEFT, KeyEvent.CHAR_UNDEFINED, KeyEvent.KEY_LOCATION_UNKNOWN);
-                }
+                dispathKeyEvent(pressed, KeyEvent.VK_LEFT, KeyEvent.CHAR_UNDEFINED, KeyEvent.KEY_LOCATION_UNKNOWN);
                 break;
             }
             case Glfw.GLFW_KEY_D:
             case Glfw.GLFW_KEY_RIGHT: {
-                if (action == Glfw.GLFW_PRESS || action == Glfw.GLFW_RELEASE) {
-                    dispathKeyEvent(action == Glfw.GLFW_PRESS, KeyEvent.VK_RIGHT, KeyEvent.CHAR_UNDEFINED, KeyEvent.KEY_LOCATION_UNKNOWN);
-                }
+                dispathKeyEvent(pressed, KeyEvent.VK_RIGHT, KeyEvent.CHAR_UNDEFINED, KeyEvent.KEY_LOCATION_UNKNOWN);
                 break;
             }
             case Glfw.GLFW_KEY_W:
             case Glfw.GLFW_KEY_UP: {
-                if (action == Glfw.GLFW_PRESS || action == Glfw.GLFW_RELEASE) {
-                    dispathKeyEvent(action == Glfw.GLFW_PRESS, KeyEvent.VK_UP, KeyEvent.CHAR_UNDEFINED, KeyEvent.KEY_LOCATION_UNKNOWN);
-                }
+                dispathKeyEvent(pressed, KeyEvent.VK_UP, KeyEvent.CHAR_UNDEFINED, KeyEvent.KEY_LOCATION_UNKNOWN);
                 break;
             }
             case Glfw.GLFW_KEY_S:
             case Glfw.GLFW_KEY_DOWN: {
-                if (action == Glfw.GLFW_PRESS || action == Glfw.GLFW_RELEASE) {
-                    dispathKeyEvent(action == Glfw.GLFW_PRESS, KeyEvent.VK_DOWN, KeyEvent.CHAR_UNDEFINED, KeyEvent.KEY_LOCATION_UNKNOWN);
-                }
+                dispathKeyEvent(pressed, KeyEvent.VK_DOWN, KeyEvent.CHAR_UNDEFINED, KeyEvent.KEY_LOCATION_UNKNOWN);
                 break;
             }
             case Glfw.GLFW_KEY_KP_ENTER:
             case Glfw.GLFW_KEY_ENTER: {
-                if (action == Glfw.GLFW_PRESS || action == Glfw.GLFW_RELEASE) {
-                    dispathKeyEvent(action == Glfw.GLFW_PRESS, KeyEvent.VK_ENTER, KeyEvent.CHAR_UNDEFINED, KeyEvent.KEY_LOCATION_UNKNOWN);
-                }
+                dispathKeyEvent(pressed, KeyEvent.VK_ENTER, KeyEvent.CHAR_UNDEFINED, KeyEvent.KEY_LOCATION_UNKNOWN);
                 break;
             }
             case Glfw.GLFW_KEY_0:
             case Glfw.GLFW_KEY_KP_0: {
-                if (action == Glfw.GLFW_PRESS || action == Glfw.GLFW_RELEASE) {
-                    dispathKeyEvent(action == Glfw.GLFW_PRESS, KeyEvent.VK_NUMPAD0, '0', KeyEvent.KEY_LOCATION_NUMPAD);
-                }
+                dispathKeyEvent(pressed, KeyEvent.VK_NUMPAD0, '0', KeyEvent.KEY_LOCATION_NUMPAD);
                 break;
             }
             case Glfw.GLFW_KEY_1:
             case Glfw.GLFW_KEY_KP_1: {
-                if (action == Glfw.GLFW_PRESS || action == Glfw.GLFW_RELEASE) {
-                    dispathKeyEvent(action == Glfw.GLFW_PRESS, KeyEvent.VK_NUMPAD7, '7', KeyEvent.KEY_LOCATION_NUMPAD);
-                }
+                dispathKeyEvent(pressed, KeyEvent.VK_NUMPAD7, '1', KeyEvent.KEY_LOCATION_NUMPAD);
                 break;
             }
             case Glfw.GLFW_KEY_2:
             case Glfw.GLFW_KEY_KP_2: {
-                if (action == Glfw.GLFW_PRESS || action == Glfw.GLFW_RELEASE) {
-                    dispathKeyEvent(action == Glfw.GLFW_PRESS, KeyEvent.VK_NUMPAD8, '8', KeyEvent.KEY_LOCATION_NUMPAD);
-                }
+                dispathKeyEvent(pressed, KeyEvent.VK_NUMPAD8, '2', KeyEvent.KEY_LOCATION_NUMPAD);
                 break;
             }
             case Glfw.GLFW_KEY_3:
             case Glfw.GLFW_KEY_KP_3: {
-                if (action == Glfw.GLFW_PRESS || action == Glfw.GLFW_RELEASE) {
-                    dispathKeyEvent(action == Glfw.GLFW_PRESS, KeyEvent.VK_NUMPAD9, '9', KeyEvent.KEY_LOCATION_NUMPAD);
-                }
+                dispathKeyEvent(pressed, KeyEvent.VK_NUMPAD9, '3', KeyEvent.KEY_LOCATION_NUMPAD);
                 break;
             }
             case Glfw.GLFW_KEY_4:
             case Glfw.GLFW_KEY_KP_4: {
-                if (action == Glfw.GLFW_PRESS || action == Glfw.GLFW_RELEASE) {
-                    dispathKeyEvent(action == Glfw.GLFW_PRESS, KeyEvent.VK_NUMPAD4, '4', KeyEvent.KEY_LOCATION_NUMPAD);
-                }
+                dispathKeyEvent(pressed, KeyEvent.VK_NUMPAD4, '4', KeyEvent.KEY_LOCATION_NUMPAD);
                 break;
             }
             case Glfw.GLFW_KEY_5:
             case Glfw.GLFW_KEY_KP_5: {
-                if (action == Glfw.GLFW_PRESS || action == Glfw.GLFW_RELEASE) {
-                    dispathKeyEvent(action == Glfw.GLFW_PRESS, KeyEvent.VK_NUMPAD5, '5', KeyEvent.KEY_LOCATION_NUMPAD);
-                }
+                dispathKeyEvent(pressed, KeyEvent.VK_NUMPAD5, '5', KeyEvent.KEY_LOCATION_NUMPAD);
                 break;
             }
             case Glfw.GLFW_KEY_6:
             case Glfw.GLFW_KEY_KP_6: {
-                if (action == Glfw.GLFW_PRESS || action == Glfw.GLFW_RELEASE) {
-                    dispathKeyEvent(action == Glfw.GLFW_PRESS, KeyEvent.VK_NUMPAD6, '6', KeyEvent.KEY_LOCATION_NUMPAD);
-                }
+                dispathKeyEvent(pressed, KeyEvent.VK_NUMPAD6, '6', KeyEvent.KEY_LOCATION_NUMPAD);
                 break;
             }
             case Glfw.GLFW_KEY_7:
             case Glfw.GLFW_KEY_KP_7: {
-                if (action == Glfw.GLFW_PRESS || action == Glfw.GLFW_RELEASE) {
-                    dispathKeyEvent(action == Glfw.GLFW_PRESS, KeyEvent.VK_NUMPAD1, '1', KeyEvent.KEY_LOCATION_NUMPAD);
-                }
+                dispathKeyEvent(pressed, KeyEvent.VK_NUMPAD1, '7', KeyEvent.KEY_LOCATION_NUMPAD);
                 break;
             }
             case Glfw.GLFW_KEY_8:
             case Glfw.GLFW_KEY_KP_8: {
-                if (action == Glfw.GLFW_PRESS || action == Glfw.GLFW_RELEASE) {
-                    dispathKeyEvent(action == Glfw.GLFW_PRESS, KeyEvent.VK_NUMPAD2, '2', KeyEvent.KEY_LOCATION_NUMPAD);
-                }
+                dispathKeyEvent(pressed, KeyEvent.VK_NUMPAD2, '8', KeyEvent.KEY_LOCATION_NUMPAD);
                 break;
             }
             case Glfw.GLFW_KEY_9:
             case Glfw.GLFW_KEY_KP_9: {
-                if (action == Glfw.GLFW_PRESS || action == Glfw.GLFW_RELEASE) {
-                    dispathKeyEvent(action == Glfw.GLFW_PRESS, KeyEvent.VK_NUMPAD3, '3', KeyEvent.KEY_LOCATION_NUMPAD);
-                }
+                dispathKeyEvent(pressed, KeyEvent.VK_NUMPAD3, '9', KeyEvent.KEY_LOCATION_NUMPAD);
                 break;
             }
             case Glfw.GLFW_KEY_KP_MULTIPLY: {
-                if (action == Glfw.GLFW_PRESS || action == Glfw.GLFW_RELEASE) {
-                    dispathKeyEvent(action == Glfw.GLFW_PRESS, KeyEvent.VK_E, '*', KeyEvent.KEY_LOCATION_NUMPAD);
-                }
+                dispathKeyEvent(pressed, KeyEvent.VK_E, '*', KeyEvent.KEY_LOCATION_NUMPAD);
                 break;
             }
+            case Glfw.GLFW_KEY_R:
             case Glfw.GLFW_KEY_KP_DIVIDE: {
-                if (action == Glfw.GLFW_PRESS || action == Glfw.GLFW_RELEASE) {
-                    dispathKeyEvent(action == Glfw.GLFW_PRESS, KeyEvent.VK_R, '#', KeyEvent.KEY_LOCATION_NUMPAD);
-                }
+                dispathKeyEvent(pressed, KeyEvent.VK_R, '#', KeyEvent.KEY_LOCATION_NUMPAD);
                 break;
             }
             case Glfw.GLFW_KEY_Q:
             case Glfw.GLFW_KEY_F1: {
-                if (action == Glfw.GLFW_PRESS || action == Glfw.GLFW_RELEASE) {
-                    dispathKeyEvent(action == Glfw.GLFW_PRESS, KeyEvent.VK_Q, 'q', KeyEvent.KEY_LOCATION_UNKNOWN);
-                }
+                dispathKeyEvent(pressed, KeyEvent.VK_Q, 'q', KeyEvent.KEY_LOCATION_UNKNOWN);
                 break;
             }
             case Glfw.GLFW_KEY_E:
             case Glfw.GLFW_KEY_F2: {
-                if (action == Glfw.GLFW_PRESS || action == Glfw.GLFW_RELEASE) {
-                    dispathKeyEvent(action == Glfw.GLFW_PRESS, KeyEvent.VK_W, 'w', KeyEvent.KEY_LOCATION_UNKNOWN);
-                }
+                dispathKeyEvent(pressed, KeyEvent.VK_W, 'w', KeyEvent.KEY_LOCATION_UNKNOWN);
                 break;
             }
         }
-
     }
 
     GFrame findJ2meFrame(int x, int y) {
@@ -408,12 +398,12 @@ public class EmuForm extends GForm implements GChildrenListener {
                     mouseListener.mousePressed(mouseEvent);
                 }
             } else {
-                if (f.getPeer().isInArea(x, y)) {
-                    MouseEvent mouseEvent = new MouseEvent(f, MouseEvent.MOUSE_RELEASED, System.currentTimeMillis(), 0,
-                            (int) (x - f.getPeer().getX()), (int) (y - f.getPeer().getY()), x, y,
-                            1, false, MouseEvent.BUTTON1 + (button - Glfw.GLFW_MOUSE_BUTTON_1));
-                    mouseListener.mouseReleased(mouseEvent);
-                }
+                int relX = Math.max(0, Math.min((int) f.getPeer().getW() - 1, (int) (x - f.getPeer().getX())));
+                int relY = Math.max(0, Math.min((int) f.getPeer().getH() - 1, (int) (y - f.getPeer().getY())));
+                MouseEvent mouseEvent = new MouseEvent(f, MouseEvent.MOUSE_RELEASED, System.currentTimeMillis(), 0,
+                        relX, relY, x, y,
+                        1, false, MouseEvent.BUTTON1 + (button - Glfw.GLFW_MOUSE_BUTTON_1));
+                mouseListener.mouseReleased(mouseEvent);
             }
         }));
         super.mouseButtonEvent(button, pressed, x, y);
@@ -431,12 +421,12 @@ public class EmuForm extends GForm implements GChildrenListener {
                     mouseListener.mousePressed(mouseEvent);
                 }
             } else if (phase == Glfm.GLFMTouchPhaseEnded) {
-                if (f.getPeer().isInArea(x, y)) {
-                    MouseEvent mouseEvent = new MouseEvent(f, MouseEvent.MOUSE_RELEASED, System.currentTimeMillis(), 0,
-                            (int) (x - f.getPeer().getX()), (int) (y - f.getPeer().getY()), x, y,
-                            1, false, MouseEvent.BUTTON1);
-                    mouseListener.mouseReleased(mouseEvent);
-                }
+                int relX = Math.max(0, Math.min((int) f.getPeer().getW() - 1, (int) (x - f.getPeer().getX())));
+                int relY = Math.max(0, Math.min((int) f.getPeer().getH() - 1, (int) (y - f.getPeer().getY())));
+                MouseEvent mouseEvent = new MouseEvent(f, MouseEvent.MOUSE_RELEASED, System.currentTimeMillis(), 0,
+                        relX, relY, x, y,
+                        1, false, MouseEvent.BUTTON1);
+                mouseListener.mouseReleased(mouseEvent);
             }
         }));
         super.touchEvent(touchid, phase, x, y);
@@ -472,14 +462,17 @@ public class EmuForm extends GForm implements GChildrenListener {
     @Override
     public boolean dragEvent(int button, float dx, float dy, float x, float y) {
         GFrame curFrame = findJ2meFrame((int) x, (int) y);
+        if (curFrame == null) curFrame = getCurFrame();
         if (curFrame != null && curFrame.getAttachment() instanceof Frame) {
             AWTManager.iterAwtComponentAndProcess(curFrame, f -> f.getMouseMotionListeners().forEach(mouseListener -> {
-                if (f.getPeer().isInArea(x, y)) {
-                    MouseEvent mouseEvent = new MouseEvent(f, MouseEvent.MOUSE_DRAGGED, System.currentTimeMillis(), 0,
-                            (int) x, (int) y, (int) x, (int) y,
-                            1, false, MouseEvent.BUTTON1);
-                    mouseListener.mouseDragged(mouseEvent);
-                }
+                int maxX = Math.max(0, (int) f.getPeer().getW() - 1);
+                int maxY = Math.max(0, (int) f.getPeer().getH() - 1);
+                int relX = Math.max(0, Math.min(maxX, (int) (x - f.getPeer().getX())));
+                int relY = Math.max(0, Math.min(maxY, (int) (y - f.getPeer().getY())));
+                MouseEvent mouseEvent = new MouseEvent(f, MouseEvent.MOUSE_DRAGGED, System.currentTimeMillis(), 0,
+                        relX, relY, (int) x, (int) y,
+                        1, false, MouseEvent.BUTTON1);
+                mouseListener.mouseDragged(mouseEvent);
             }));
         }
         return super.dragEvent(button, dx, dy, x, y);

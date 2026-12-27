@@ -1,11 +1,11 @@
 package com.ebsee.emu.audio;
 
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.util.Arrays;
-import java.util.Enumeration;
-import java.util.Hashtable;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import org.mini.glfw.Glfw;
 
@@ -13,7 +13,8 @@ import org.mini.glfw.Glfw;
 public final class SoundFontSynth {
     private static final String SOUNDFONT_PATH = "/lib/TimGM6mb.sf2";
     private static final int MAX_CACHE_BYTES = 16 * 1024 * 1024;
-    private static final Hashtable<MidiKey, CacheEntry> CACHE = new Hashtable<MidiKey, CacheEntry>();
+    private static final LinkedHashMap<MidiKey, CacheEntry> CACHE =
+            new LinkedHashMap<MidiKey, CacheEntry>(32, 0.75f, true);
     private static int nextFileId;
     private static int cachedBytes;
 
@@ -80,40 +81,26 @@ public final class SoundFontSynth {
     }
 
     private static Result renderUncached(byte[] midiData) throws IOException {
-        String wavePath = "/tmp/j2me-soundfont-" + nextId() + ".wav";
-        File waveFile = new File(wavePath);
-        int durationMillis = renderToWave(midiData, cString(SOUNDFONT_PATH), cString(wavePath));
-        if (durationMillis < 0) {
+        int[] durationOut = new int[1];
+        byte[] waveData = renderToWaveBytes(midiData, cString(SOUNDFONT_PATH), durationOut);
+        int durationMillis = durationOut[0];
+        if (durationMillis < 0 || waveData == null || waveData.length < 44) {
             throw new IOException("SoundFont MIDI renderer failed with code " + durationMillis);
         }
-
-        try {
-            FileInputStream input = new FileInputStream(waveFile);
-            try {
-                long length = waveFile.length();
-                if (length <= 0 || length > Integer.MAX_VALUE) {
-                    throw new IOException("Invalid rendered wave length: " + length);
-                }
-                byte[] waveData = ExactLengthReader.read(input, (int) length);
-                return new Result(waveData, null, durationMillis);
-            } finally {
-                input.close();
-            }
-        } finally {
-            waveFile.delete();
-        }
+        return new Result(waveData, null, durationMillis);
     }
 
     private static void retainCompleted(MidiKey keep, int bytes) {
         synchronized (CACHE) {
             cachedBytes += bytes;
             if (cachedBytes <= MAX_CACHE_BYTES) return;
-            Enumeration<MidiKey> keys = CACHE.keys();
-            while (keys.hasMoreElements() && cachedBytes > MAX_CACHE_BYTES) {
-                MidiKey key = keys.nextElement();
-                if (key.equals(keep)) continue;
-                CacheEntry entry = CACHE.get(key);
-                if (entry != null && entry.ready && entry.result != null && CACHE.remove(key) != null) {
+            Iterator<Map.Entry<MidiKey, CacheEntry>> iter = CACHE.entrySet().iterator();
+            while (iter.hasNext() && cachedBytes > MAX_CACHE_BYTES) {
+                Map.Entry<MidiKey, CacheEntry> pair = iter.next();
+                if (pair.getKey().equals(keep)) continue;
+                CacheEntry entry = pair.getValue();
+                if (entry != null && entry.ready && entry.result != null) {
+                    iter.remove();
                     cachedBytes -= entry.result.waveData.length;
                 }
             }
@@ -152,6 +139,7 @@ public final class SoundFontSynth {
     }
 
     private static native int renderToWave(byte[] midiData, byte[] soundfontPath, byte[] wavePath);
+    private static native byte[] renderToWaveBytes(byte[] midiData, byte[] soundfontPath, int[] durationOut);
     private static native int renderFileToWave(byte[] midiPath, byte[] soundfontPath, byte[] wavePath);
 
     public static final class Result {

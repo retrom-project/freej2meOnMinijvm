@@ -206,6 +206,14 @@ public class BufferedImage extends java.awt.Image implements WritableRenderedIma
         return gimg;
     }
 
+    /**
+     * Synchronizes direct writes made into {@link #getImage()} RGBA byte storage
+     * back into the packed ARGB {@code pixels} array used by 2D blits and display flush.
+     */
+    public void syncNativeToPixels() {
+        syncPixelsFromNative();
+    }
+
     public int getType() {
         return imageType;
     }
