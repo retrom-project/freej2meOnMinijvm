@@ -114,6 +114,17 @@ public final class GraphicsClipAndFontTest {
         assertEq("v2 descent", metaV2[4], 5);
         assertEq("v2 yOffset", metaV2[5], 2);
 
+        // Signed yOffset (negative) and malformed/truncated J2F2 headers.
+        syntheticV2[11] = (byte) -2;
+        int[] metaNeg = BitmapFont.parsePackHeader(syntheticV2);
+        if (metaNeg == null) throw new AssertionError("Expected valid J2F2 header with negative yOffset");
+        assertEq("v2 negative yOffset", metaNeg[5], -2);
+        byte[] truncatedV2 = new byte[12 + 10];
+        System.arraycopy(syntheticV2, 0, truncatedV2, 0, truncatedV2.length);
+        if (BitmapFont.parsePackHeader(truncatedV2) != null) {
+            throw new AssertionError("Expected null for truncated J2F2 pack");
+        }
+
         InputStream is = GraphicsClipAndFontTest.class.getResourceAsStream("/12txt_ext.bin");
         if (is == null) {
             throw new AssertionError("Expected packaged /12txt_ext.bin on classpath");
@@ -264,6 +275,39 @@ public final class GraphicsClipAndFontTest {
         }
         if (bottomLoopPixels < 4) {
             throw new AssertionError("16px 'g' bottom loop clipped/broken: bottomRowPixels=" + bottomLoopPixels);
+        }
+
+        // Small-screen (screenType=0, pad=1, /12txt.fnt height=14) command bar placement:
+        // barHeight = 15, barTop = 50 (divider), interior [51..64], cmdTextY = barTop + max(2, pad) = 52.
+        // CJK 12x12 glyph ('\u958b' from 12txt_ext.bin) must keep >=1px gap below divider and >=1px bottom margin.
+        BufferedImage barSmall = new BufferedImage(96, 65, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gs = barSmall.createGraphics();
+        gs.setFont(f);
+        gs.setColor(new Color(0xffffffff, true));
+        int smallBarTop = 65 - (height + 1); // 50
+        int smallCmdTextY = smallBarTop + Math.max(2, 1); // 52
+        gs.drawString("\u958b", 10, smallCmdTextY + ascent);
+        int[] smallBarInk = findInkBounds(barSmall, 10, smallBarTop + 1, 30, 65);
+        if (smallBarInk[2] <= smallBarTop + 1 || smallBarInk[3] >= 64) {
+            throw new AssertionError("screenType=0 CJK bar glyph fused to divider or bottom edge: ["
+                    + smallBarInk[2] + ".." + smallBarInk[3] + "] in interior [" + (smallBarTop + 1) + "..64]");
+        }
+
+        // Large-screen (screenType=3, pad=3, /16txt.bin height=20) command bar placement:
+        // barHeight = 23, barTop = 297 (divider), interior [298..319], cmdTextY = 300.
+        // CJK "\u8fd4\u56de" ('返回') must sit symmetrically with >=4px top and bottom gaps.
+        BufferedImage barLarge = new BufferedImage(120, 320, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gl = barLarge.createGraphics();
+        gl.setFont(medium);
+        gl.setColor(new Color(0xffffffff, true));
+        int largeBarTop = 320 - (fmMed.getHeight() + 3); // 297
+        int largeCmdTextY = largeBarTop + Math.max(2, 3); // 300
+        gl.drawString("\u8fd4\u56de", 10, largeCmdTextY + fmMed.getAscent());
+        int[] largeBarInk = findInkBounds(barLarge, 10, largeBarTop + 1, 60, 320);
+        int topGap = largeBarInk[2] - (largeBarTop + 1);
+        int botGap = 319 - largeBarInk[3];
+        if (topGap < 4 || botGap < 4 || Math.abs(topGap - botGap) > 1) {
+            throw new AssertionError("screenType=3 '返回' command bar margins asymmetric: T=" + topGap + " B=" + botGap);
         }
     }
 
