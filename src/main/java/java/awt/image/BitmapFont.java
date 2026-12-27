@@ -35,6 +35,7 @@ public class BitmapFont {
     private int extHeaderBytes = EXT_HEADER_BYTES;
     private int extCount;
     private int extGlyphSize = EXT_GLYPH_SIZE;
+    private int extYOffset = 0;
     private int ascent = 10;
     private int descent = 4;
 
@@ -128,6 +129,7 @@ public class BitmapFont {
                                 if (standalonePack && meta[3] > 0 && meta[4] > 0) {
                                     ascent = meta[3];
                                     descent = meta[4];
+                                    extYOffset = meta[5];
                                 }
                             }
                         } finally {
@@ -156,7 +158,7 @@ public class BitmapFont {
 
     /**
      * Parses a J2F1 or J2F2 binary font pack header.
-     * Returns {count, headerBytes, glyphSize, ascent, descent}, or null if invalid.
+     * Returns {count, headerBytes, glyphSize, ascent, descent, yOffset}, or null if invalid.
      */
     public static int[] parsePackHeader(byte[] data) {
         if (data == null || data.length < EXT_HEADER_BYTES) return null;
@@ -169,17 +171,18 @@ public class BitmapFont {
         if (data[3] == '1') {
             long expected = (long) EXT_HEADER_BYTES + (long) count * (EXT_ENTRY_BYTES + EXT_GLYPH_BYTES);
             if (expected != data.length) return null;
-            return new int[]{count, EXT_HEADER_BYTES, EXT_GLYPH_SIZE, 10, 4};
+            return new int[]{count, EXT_HEADER_BYTES, EXT_GLYPH_SIZE, 10, 4, 0};
         }
         if (data[3] == '2' && data.length >= PACK_V2_HEADER_BYTES) {
             int glyphSize = data[8] & 0xff;
             int packAscent = data[9] & 0xff;
             int packDescent = data[10] & 0xff;
+            int packYOffset = (byte) data[11];
             if (glyphSize <= 0 || glyphSize > 16) return null;
             int glyphBytes = glyphSize * 2;
             long expected = (long) PACK_V2_HEADER_BYTES + (long) count * (EXT_ENTRY_BYTES + glyphBytes);
             if (expected != data.length) return null;
-            return new int[]{count, PACK_V2_HEADER_BYTES, glyphSize, packAscent, packDescent};
+            return new int[]{count, PACK_V2_HEADER_BYTES, glyphSize, packAscent, packDescent, packYOffset};
         }
         return null;
     }
@@ -377,7 +380,7 @@ public class BitmapFont {
             if (extIdx >= 0) {
                 return blitPackGlyph(extData, extHeaderBytes, extCount, extGlyphSize, extIdx,
                         canvas.getRasterData(), canvas.getWidth(), canvas.getHeight(),
-                        x, y, rgb, clipX, clipY, clipW, clipH);
+                        x, y + extYOffset, rgb, clipX, clipY, clipW, clipH);
             }
             return ch < 0x20 ? 0 : extGlyphSize;
         }
@@ -387,7 +390,7 @@ public class BitmapFont {
             if (extIdx >= 0) {
                 return blitPackGlyph(extData, extHeaderBytes, extCount, extGlyphSize, extIdx,
                         canvas.getRasterData(), canvas.getWidth(), canvas.getHeight(),
-                        x, y, rgb, clipX, clipY, clipW, clipH);
+                        x, y + extYOffset, rgb, clipX, clipY, clipW, clipH);
             }
             char fallback = latinFallback(ch);
             if (fallback != 0) {

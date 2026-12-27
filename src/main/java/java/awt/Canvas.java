@@ -2,6 +2,7 @@ package java.awt;
 
 import org.mini.gui.*;
 import org.mini.gui.callback.GCallBack;
+import org.mini.nanovg.Nanovg;
 
 import java.awt.image.BufferedImage;
 
@@ -12,11 +13,26 @@ public class Canvas extends Component {
         GObject peer = new GCanvas(GCallBack.getInstance().getApplication().getForm(), 0, 0, 1, 1) {
             public boolean paint(long vg) {
                 if (bimg != null) {
-                    //bimg.setRGB(bimg.getWidth() / 2, bimg.getHeight() / 2, 0xffffffff);
                     // getImage converts the whole Java ARGB raster to native RGBA.
                     ImageMutable image = bimg.getImage();
                     image.updateImage();
-                    GToolkit.drawImage(vg, image, getX(), getY(), getW(), getH(), false, 1.0f);
+                    // Blit 1:1 onto the exact canvas rect instead of GToolkit.drawImage,
+                    // which unconditionally insets the image pattern by 1px on all sides
+                    // and squashes the LCD framebuffer into (w-2)x(h-2) with bilinear blur.
+                    float x = getX();
+                    float y = getY();
+                    float w = getW();
+                    float h = getH();
+                    if (w > 0 && h > 0) {
+                        byte[] imgPaint = Nanovg.nvgImagePattern(vg, x, y, w, h, 0.0f, image.getNvgTextureId(vg), 1.0f);
+                        Nanovg.nvgSave(vg);
+                        Nanovg.nvgShapeAntiAlias(vg, 0);
+                        Nanovg.nvgBeginPath(vg);
+                        Nanovg.nvgRect(vg, x, y, w, h);
+                        Nanovg.nvgFillPaint(vg, imgPaint);
+                        Nanovg.nvgFill(vg);
+                        Nanovg.nvgRestore(vg);
+                    }
                     // Component.repaint already requests presentation. Scheduling another
                     // frame here continuously reconverts/uploads an unchanged game screen.
                 }

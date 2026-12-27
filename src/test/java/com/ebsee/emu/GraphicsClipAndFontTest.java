@@ -94,6 +94,26 @@ public final class GraphicsClipAndFontTest {
         assertEq("col0 drawn", dst[1 * 20 + 2], 0xff112233);
         assertEq("col11 clipped out", dst[1 * 20 + 13], 0);
 
+        // Synthetic J2F2 buffer with non-zero yOffset in header byte 11.
+        byte[] syntheticV2 = new byte[12 + 1 * (4 + 32)];
+        syntheticV2[0] = 'J'; syntheticV2[1] = '2'; syntheticV2[2] = 'F'; syntheticV2[3] = '2';
+        syntheticV2[7] = 1;
+        syntheticV2[8] = 16;
+        syntheticV2[9] = 15;
+        syntheticV2[10] = 5;
+        syntheticV2[11] = 2;
+        syntheticV2[12] = 0x00; syntheticV2[13] = 'A'; syntheticV2[14] = 9;
+        int[] metaV2 = BitmapFont.parsePackHeader(syntheticV2);
+        if (metaV2 == null || metaV2.length < 6) {
+            throw new AssertionError("Expected 6-element J2F2 header metadata");
+        }
+        assertEq("v2 count", metaV2[0], 1);
+        assertEq("v2 headerBytes", metaV2[1], 12);
+        assertEq("v2 glyphSize", metaV2[2], 16);
+        assertEq("v2 ascent", metaV2[3], 15);
+        assertEq("v2 descent", metaV2[4], 5);
+        assertEq("v2 yOffset", metaV2[5], 2);
+
         InputStream is = GraphicsClipAndFontTest.class.getResourceAsStream("/12txt_ext.bin");
         if (is == null) {
             throw new AssertionError("Expected packaged /12txt_ext.bin on classpath");
@@ -145,18 +165,27 @@ public final class GraphicsClipAndFontTest {
         assertEq("g2 bottom bar pixel", img.getRGB(5, 76), 0xff445566);
     }
 
-    private static int[] findInkYBounds(BufferedImage img, int x0, int x1) {
+    private static int[] findInkBounds(BufferedImage img, int x0, int y0, int x1, int y1) {
+        int minX = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
         int minY = Integer.MAX_VALUE;
         int maxY = Integer.MIN_VALUE;
-        for (int y = 0; y < img.getHeight(); y++) {
+        for (int y = y0; y < y1; y++) {
             for (int x = x0; x < x1; x++) {
                 if ((img.getRGB(x, y) & 0x00ffffff) != 0) {
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
                     if (y < minY) minY = y;
                     if (y > maxY) maxY = y;
                 }
             }
         }
-        return new int[]{minY, maxY};
+        return new int[]{minX, maxX, minY, maxY};
+    }
+
+    private static int[] findInkYBounds(BufferedImage img, int x0, int x1) {
+        int[] b = findInkBounds(img, x0, 0, x1, img.getHeight());
+        return new int[]{b[2], b[3]};
     }
 
     private static void verifyFontBaselineAndAnchors() {
@@ -191,25 +220,50 @@ public final class GraphicsClipAndFontTest {
         }
 
         // Switching to a >=14pt Font on the SAME Graphics must invalidate cached FontMetrics
-        // and switch to the standalone 16px J2F2 pack (/16txt.bin) with authentic metrics.
+        // and switch to the standalone 16px J2F2 pack (/16txt.bin) with authentic metrics
+        // including vertical leading (yOffset=2 -> ascent=15, descent=5, height=20).
         Font medium = new Font(Font.SANS_SERIF, Font.PLAIN, 15);
         g.setFont(medium);
         FontMetrics fmMed = g.getFontMetrics();
-        assertEq("medium ascent", fmMed.getAscent(), 13);
+        assertEq("medium ascent", fmMed.getAscent(), 15);
         assertEq("medium descent", fmMed.getDescent(), 5);
-        assertEq("medium height", fmMed.getHeight(), 18);
+        assertEq("medium height", fmMed.getHeight(), 20);
         if (fmMed.stringWidth("\u597d\u7684") < 28) {
             throw new AssertionError("Expected 16px width for CJK pair, got " + fmMed.stringWidth("\u597d\u7684"));
         }
-        BufferedImage img16 = new BufferedImage(80, 64, BufferedImage.TYPE_INT_ARGB);
+        BufferedImage img16 = new BufferedImage(120, 80, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g16 = img16.createGraphics();
         g16.setFont(medium);
         g16.setColor(new Color(0xffffffff, true));
-        // BOTTOM anchor at Y=42 (e.g. Kairosoft 20px button [20..40] with gy=+2) -> baselineY = 42 - 5 = 37
+        // BOTTOM anchor at Y=42 (Kairosoft 20px button [20..39] with gy=+2) -> baselineY = 42 - 5 = 37
         g16.drawString("\u597d", 10, 42 + fmMed.getAscent() - fmMed.getHeight());
-        int[] medBounds = findInkYBounds(img16, 10, 30);
-        if (medBounds[0] < 24 || medBounds[1] >= 40) {
-            throw new AssertionError("16px BOTTOM glyph out of [24, 40): [" + medBounds[0] + ", " + medBounds[1] + "]");
+        int[] medBounds = findInkBounds(img16, 10, 0, 30, 64);
+        // Full-width CJK left-bearing normalization must keep >=1px gap from x=10.
+        if (medBounds[0] < 11) {
+            throw new AssertionError("16px '好' missing left bearing (fused to x=10): minX=" + medBounds[0]);
+        }
+        // Must leave >=2px solid margin inside [20..39] (maxY <= 37).
+        if (medBounds[2] < 23 || medBounds[3] > 37) {
+            throw new AssertionError("16px BOTTOM glyph out of [23, 37]: [" + medBounds[2] + ", " + medBounds[3] + "]");
+        }
+        // TOP anchor at Y=10 -> baselineY = 10 + ascent; yOffset=2 keeps '返' strictly below Y=10 (>=12).
+        g16.drawString("\u8fd4", 40, 10 + fmMed.getAscent());
+        int[] retBounds = findInkBounds(img16, 40, 0, 60, 64);
+        if (retBounds[2] < 12 || retBounds[3] > 26) {
+            throw new AssertionError("16px TOP '返' out of [12, 26]: [" + retBounds[2] + ", " + retBounds[3] + "]");
+        }
+        // BASELINE anchor at Y=40 -> ASCII descender 'g' must extend to Y+2=42 with intact closed bottom loop.
+        g16.drawString("g", 70, 40);
+        int[] gBounds = findInkBounds(img16, 70, 0, 90, 64);
+        if (gBounds[3] != 42) {
+            throw new AssertionError("16px 'g' descender expected maxY=42, got " + gBounds[3]);
+        }
+        int bottomLoopPixels = 0;
+        for (int x = gBounds[0]; x <= gBounds[1]; x++) {
+            if ((img16.getRGB(x, gBounds[3]) & 0x00ffffff) != 0) bottomLoopPixels++;
+        }
+        if (bottomLoopPixels < 4) {
+            throw new AssertionError("16px 'g' bottom loop clipped/broken: bottomRowPixels=" + bottomLoopPixels);
         }
     }
 
