@@ -48,7 +48,6 @@ public class BufferedImage extends java.awt.Image implements WritableRenderedIma
 
 
     ImageMutable gimg;
-    Graphics2D graphics2D;
     int imageType;
     private final int[] pixels;
     private final WritableRaster raster;
@@ -69,10 +68,7 @@ public class BufferedImage extends java.awt.Image implements WritableRenderedIma
     }
 
     public Graphics2D createGraphics() {
-        if (graphics2D == null) {
-            graphics2D = new BufferedImageGraphics(this);
-        }
-        return graphics2D;
+        return new BufferedImageGraphics(this);
     }
 
     public int getWidth() {

@@ -971,6 +971,7 @@ class BufferedImageGraphics extends Graphics2D {
     }
 
     public void setColor(Color color) {
+        if (color == null) return;
         super.setColor(color);
         curColor = color.getRGB();
     }

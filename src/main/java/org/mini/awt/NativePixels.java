@@ -14,12 +14,12 @@ public final class NativePixels {
         if (!blitAvailable) return false;
         try { return GLMath.img_argb_blit(source, sourceOffset, sourceStride, destination,
             destinationOffset, destinationStride, width, height, processAlpha); }
-        catch (LinkageError unavailable) { blitAvailable = false; return false; }
+        catch (Throwable unavailable) { blitAvailable = false; return false; }
     }
 
     public static boolean convert(int[] argb, byte[] rgba, int count, boolean toRgba) {
         if (!bytesAvailable) return false;
         try { return GLMath.img_argb_bytes(argb, rgba, count, toRgba); }
-        catch (LinkageError unavailable) { bytesAvailable = false; return false; }
+        catch (Throwable unavailable) { bytesAvailable = false; return false; }
     }
 }

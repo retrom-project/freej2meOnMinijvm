@@ -2,7 +2,11 @@ package com.ebsee.emu;
 
 import org.mini.awt.ClipMath;
 
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.awt.image.BitmapFont;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 
@@ -111,9 +115,38 @@ public final class GraphicsClipAndFontTest {
         }
     }
 
+    private static void verifyIndependentGraphicsContexts() {
+        BufferedImage img = new BufferedImage(64, 80, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g1 = img.createGraphics();
+        g1.translate(5, 40);
+        g1.setClip(0, 0, 20, 20);
+        g1.setColor(new Color(0xff112233, true));
+        g1.fillRect(1, 2, 4, 4);
+
+        Graphics2D g2 = img.createGraphics();
+        if (g1 == g2) {
+            throw new AssertionError("BufferedImage.createGraphics() must return a new independent context");
+        }
+        Rectangle clip2 = g2.getClipBounds();
+        assertEq("g2 initial clip x", clip2.x, 0);
+        assertEq("g2 initial clip y", clip2.y, 0);
+        assertEq("g2 initial clip w", clip2.width, 64);
+        assertEq("g2 initial clip h", clip2.height, 80);
+
+        g2.setColor(new Color(0xff445566, true));
+        g2.fillRect(2, 3, 2, 2);
+        // g2 must draw at unshifted (2, 3), not shifted by g1's (5, 40) translation or clipped to g1's clip.
+        assertEq("g2 unshifted pixel", img.getRGB(2, 3), 0xff445566);
+        assertEq("g1 shifted pixel preserved", img.getRGB(6, 42), 0xff112233);
+        // g2 must also be able to draw near the bottom of the image unaffected by g1's clip/translation.
+        g2.fillRect(0, 75, 10, 2);
+        assertEq("g2 bottom bar pixel", img.getRGB(5, 76), 0xff445566);
+    }
+
     public static void main(String[] args) throws Exception {
         verifyClipOverflow();
         verifyExtFontBinary();
+        verifyIndependentGraphicsContexts();
         System.out.println("GRAPHICS_CLIP_AND_FONT_VERIFIED");
     }
 }
