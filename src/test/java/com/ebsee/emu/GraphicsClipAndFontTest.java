@@ -189,6 +189,28 @@ public final class GraphicsClipAndFontTest {
         if (bottomBounds[0] < 40 - height || bottomBounds[1] >= 40 - 2) {
             throw new AssertionError("BOTTOM glyph out of [26, 38): [" + bottomBounds[0] + ", " + bottomBounds[1] + "]");
         }
+
+        // Switching to a >=14pt Font on the SAME Graphics must invalidate cached FontMetrics
+        // and switch to the standalone 16px J2F2 pack (/16txt.bin) with authentic metrics.
+        Font medium = new Font(Font.SANS_SERIF, Font.PLAIN, 15);
+        g.setFont(medium);
+        FontMetrics fmMed = g.getFontMetrics();
+        assertEq("medium ascent", fmMed.getAscent(), 13);
+        assertEq("medium descent", fmMed.getDescent(), 5);
+        assertEq("medium height", fmMed.getHeight(), 18);
+        if (fmMed.stringWidth("\u597d\u7684") < 28) {
+            throw new AssertionError("Expected 16px width for CJK pair, got " + fmMed.stringWidth("\u597d\u7684"));
+        }
+        BufferedImage img16 = new BufferedImage(80, 64, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g16 = img16.createGraphics();
+        g16.setFont(medium);
+        g16.setColor(new Color(0xffffffff, true));
+        // BOTTOM anchor at Y=42 (e.g. Kairosoft 20px button [20..40] with gy=+2) -> baselineY = 42 - 5 = 37
+        g16.drawString("\u597d", 10, 42 + fmMed.getAscent() - fmMed.getHeight());
+        int[] medBounds = findInkYBounds(img16, 10, 30);
+        if (medBounds[0] < 24 || medBounds[1] >= 40) {
+            throw new AssertionError("16px BOTTOM glyph out of [24, 40): [" + medBounds[0] + ", " + medBounds[1] + "]");
+        }
     }
 
     public static void main(String[] args) throws Exception {

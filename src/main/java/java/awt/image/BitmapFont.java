@@ -19,6 +19,7 @@ public class BitmapFont {
     static final String TAG_ID = "id=";
 
     static final int EXT_HEADER_BYTES = 8;
+    static final int PACK_V2_HEADER_BYTES = 12;
     static final int EXT_ENTRY_BYTES = 4;
     static final int EXT_GLYPH_SIZE = 12;
     static final int EXT_GLYPH_BYTES = 24;
@@ -29,22 +30,48 @@ public class BitmapFont {
 
     private String extPath;
     private volatile boolean extLoaded;
+    private boolean standalonePack;
     private byte[] extData;
+    private int extHeaderBytes = EXT_HEADER_BYTES;
     private int extCount;
+    private int extGlyphSize = EXT_GLYPH_SIZE;
+    private int ascent = 10;
+    private int descent = 4;
 
     public BitmapFont(String fntPathInJar) {
-        if (fntPathInJar != null && fntPathInJar.endsWith(".fnt")) {
-            extPath = fntPathInJar.substring(0, fntPathInJar.length() - 4) + "_ext.bin";
+        if (fntPathInJar != null && fntPathInJar.endsWith(".bin")) {
+            standalonePack = true;
+            extPath = fntPathInJar;
+            ensureExtLoaded();
+        } else {
+            if (fntPathInJar != null && fntPathInJar.endsWith(".fnt")) {
+                extPath = fntPathInJar.substring(0, fntPathInJar.length() - 4) + "_ext.bin";
+            }
+            load(fntPathInJar);
         }
-        load(fntPathInJar);
+    }
+
+    public boolean hasPackData() {
+        ensureExtLoaded();
+        return extData != null && extCount > 0;
+    }
+
+    private static InputStream openResource(String path) {
+        if (path == null) return null;
+        InputStream is = BitmapFont.class.getResourceAsStream(path);
+        if (is != null) return is;
+        try {
+            GCallBack cb = GCallBack.getInstance();
+            if (cb != null) return cb.getResourceAsStream(path);
+        } catch (Throwable ignored) {
+        }
+        return null;
     }
 
     private void load(String fntPathInJar) {
         if (fntPathInJar == null) return;
-        GCallBack cb = GCallBack.getInstance();
-        if (cb == null) return;
         try {
-            InputStream is = cb.getResourceAsStream(fntPathInJar);
+            InputStream is = openResource(fntPathInJar);
             if (is == null) return;
             BufferedReader reader = new BufferedReader(new InputStreamReader(is));
             String line;
@@ -70,11 +97,14 @@ public class BitmapFont {
                     String bitmapFile = line.substring(pos);
                     bitmapFile = bitmapFile.replace("\"", "");
                     bitmapFile = fntPathInJar.substring(0, fntPathInJar.lastIndexOf('/')) + "/" + bitmapFile;
-                    fontShap = ImageIO.read(GCallBack.getInstance().getResourceAsStream(bitmapFile));
+                    InputStream pngStream = openResource(bitmapFile);
+                    if (pngStream != null) {
+                        fontShap = ImageIO.read(pngStream);
+                    }
                 }
             }
 
-        } catch (Exception e) {
+        } catch (Throwable e) {
             e.printStackTrace();
         }
     }
@@ -85,28 +115,27 @@ public class BitmapFont {
             if (extLoaded) return;
             try {
                 if (extPath != null) {
-                    InputStream is = null;
-                    GCallBack cb = GCallBack.getInstance();
-                    if (cb != null) {
-                        is = cb.getResourceAsStream(extPath);
-                    }
-                    if (is == null) {
-                        is = BitmapFont.class.getResourceAsStream(extPath);
-                    }
+                    InputStream is = openResource(extPath);
                     if (is != null) {
                         try {
                             byte[] raw = readAllBytes(is);
-                            int count = parseExtHeaderCount(raw);
-                            if (count > 0) {
+                            int[] meta = parsePackHeader(raw);
+                            if (meta != null && meta[0] > 0) {
                                 extData = raw;
-                                extCount = count;
+                                extCount = meta[0];
+                                extHeaderBytes = meta[1];
+                                extGlyphSize = meta[2];
+                                if (standalonePack && meta[3] > 0 && meta[4] > 0) {
+                                    ascent = meta[3];
+                                    descent = meta[4];
+                                }
                             }
                         } finally {
                             is.close();
                         }
                     }
                 }
-            } catch (Exception ignored) {
+            } catch (Throwable ignored) {
                 extData = null;
                 extCount = 0;
             } finally {
@@ -125,27 +154,49 @@ public class BitmapFont {
         return out.toByteArray();
     }
 
-    public static int parseExtHeaderCount(byte[] data) {
-        if (data == null || data.length < EXT_HEADER_BYTES) return 0;
-        if (data[0] != 'J' || data[1] != '2' || data[2] != 'F' || data[3] != '1') return 0;
+    /**
+     * Parses a J2F1 or J2F2 binary font pack header.
+     * Returns {count, headerBytes, glyphSize, ascent, descent}, or null if invalid.
+     */
+    public static int[] parsePackHeader(byte[] data) {
+        if (data == null || data.length < EXT_HEADER_BYTES) return null;
+        if (data[0] != 'J' || data[1] != '2' || data[2] != 'F') return null;
         int count = ((data[4] & 0xff) << 24)
                 | ((data[5] & 0xff) << 16)
                 | ((data[6] & 0xff) << 8)
                 | (data[7] & 0xff);
-        if (count <= 0) return 0;
-        long expected = (long) EXT_HEADER_BYTES + (long) count * (EXT_ENTRY_BYTES + EXT_GLYPH_BYTES);
-        if (expected != data.length) return 0;
-        return count;
+        if (count <= 0) return null;
+        if (data[3] == '1') {
+            long expected = (long) EXT_HEADER_BYTES + (long) count * (EXT_ENTRY_BYTES + EXT_GLYPH_BYTES);
+            if (expected != data.length) return null;
+            return new int[]{count, EXT_HEADER_BYTES, EXT_GLYPH_SIZE, 10, 4};
+        }
+        if (data[3] == '2' && data.length >= PACK_V2_HEADER_BYTES) {
+            int glyphSize = data[8] & 0xff;
+            int packAscent = data[9] & 0xff;
+            int packDescent = data[10] & 0xff;
+            if (glyphSize <= 0 || glyphSize > 16) return null;
+            int glyphBytes = glyphSize * 2;
+            long expected = (long) PACK_V2_HEADER_BYTES + (long) count * (EXT_ENTRY_BYTES + glyphBytes);
+            if (expected != data.length) return null;
+            return new int[]{count, PACK_V2_HEADER_BYTES, glyphSize, packAscent, packDescent};
+        }
+        return null;
     }
 
-    public static int findExtIndex(byte[] data, int count, char ch) {
+    public static int parseExtHeaderCount(byte[] data) {
+        int[] meta = parsePackHeader(data);
+        return meta != null ? meta[0] : 0;
+    }
+
+    public static int findPackIndex(byte[] data, int headerBytes, int count, char ch) {
         if (data == null || count <= 0) return -1;
         int target = ch & 0xffff;
         int low = 0;
         int high = count - 1;
         while (low <= high) {
             int mid = (low + high) >>> 1;
-            int off = EXT_HEADER_BYTES + mid * EXT_ENTRY_BYTES;
+            int off = headerBytes + mid * EXT_ENTRY_BYTES;
             int midVal = ((data[off] & 0xff) << 8) | (data[off + 1] & 0xff);
             if (midVal < target) {
                 low = mid + 1;
@@ -158,13 +209,22 @@ public class BitmapFont {
         return -1;
     }
 
-    public static int extAdvance(byte[] data, int idx) {
-        return data[EXT_HEADER_BYTES + idx * EXT_ENTRY_BYTES + 2] & 0xff;
+    public static int findExtIndex(byte[] data, int count, char ch) {
+        return findPackIndex(data, EXT_HEADER_BYTES, count, ch);
     }
 
-    public static int blitExtGlyph(byte[] data, int count, int idx, int[] dst, int imgW, int imgH,
-                                   int x, int y, int rgb, int clipX, int clipY, int clipW, int clipH) {
-        int advance = extAdvance(data, idx);
+    public static int packAdvance(byte[] data, int headerBytes, int idx) {
+        return data[headerBytes + idx * EXT_ENTRY_BYTES + 2] & 0xff;
+    }
+
+    public static int extAdvance(byte[] data, int idx) {
+        return packAdvance(data, EXT_HEADER_BYTES, idx);
+    }
+
+    public static int blitPackGlyph(byte[] data, int headerBytes, int count, int glyphSize, int idx,
+                                    int[] dst, int imgW, int imgH,
+                                    int x, int y, int rgb, int clipX, int clipY, int clipW, int clipH) {
+        int advance = packAdvance(data, headerBytes, idx);
         if (dst == null || imgW <= 0 || imgH <= 0 || clipW <= 0 || clipH <= 0) {
             return advance;
         }
@@ -178,13 +238,14 @@ public class BitmapFont {
 
         long gx0 = x > minX ? x : minX;
         long gy0 = y > minY ? y : minY;
-        long gx1 = (long) x + EXT_GLYPH_SIZE < maxX ? (long) x + EXT_GLYPH_SIZE : maxX;
-        long gy1 = (long) y + EXT_GLYPH_SIZE < maxY ? (long) y + EXT_GLYPH_SIZE : maxY;
+        long gx1 = (long) x + glyphSize < maxX ? (long) x + glyphSize : maxX;
+        long gy1 = (long) y + glyphSize < maxY ? (long) y + glyphSize : maxY;
         if (gx0 >= gx1 || gy0 >= gy1) {
             return advance;
         }
 
-        int bitmapBase = EXT_HEADER_BYTES + count * EXT_ENTRY_BYTES + idx * EXT_GLYPH_BYTES;
+        int glyphBytes = glyphSize * 2;
+        int bitmapBase = headerBytes + count * EXT_ENTRY_BYTES + idx * glyphBytes;
         int argb = 0xff000000 | (rgb & 0x00ffffff);
         int startX = (int) gx0;
         int endX = (int) gx1;
@@ -204,6 +265,12 @@ public class BitmapFont {
             }
         }
         return advance;
+    }
+
+    public static int blitExtGlyph(byte[] data, int count, int idx, int[] dst, int imgW, int imgH,
+                                   int x, int y, int rgb, int clipX, int clipY, int clipW, int clipH) {
+        return blitPackGlyph(data, EXT_HEADER_BYTES, count, EXT_GLYPH_SIZE, idx,
+                dst, imgW, imgH, x, y, rgb, clipX, clipY, clipW, clipH);
     }
 
     /**
@@ -240,7 +307,7 @@ public class BitmapFont {
 
     private int lookupExtIndex(char ch) {
         ensureExtLoaded();
-        return findExtIndex(extData, extCount, ch);
+        return findPackIndex(extData, extHeaderBytes, extCount, ch);
     }
 
     private static char latinFallback(char ch) {
@@ -266,16 +333,26 @@ public class BitmapFont {
     }
 
     public int charWidth(char ch) {
+        if (standalonePack) {
+            int extIdx = lookupExtIndex(ch);
+            if (extIdx >= 0) return packAdvance(extData, extHeaderBytes, extIdx);
+            char fallback = latinFallback(ch);
+            if (fallback != 0) {
+                extIdx = lookupExtIndex(fallback);
+                if (extIdx >= 0) return packAdvance(extData, extHeaderBytes, extIdx);
+            }
+            return ch < 0x20 ? 0 : extGlyphSize;
+        }
         short[] chinfo = lookupCharInfo(ch);
         if (chinfo != null) return chinfo[ARR_XADVANCE];
         int extIdx = lookupExtIndex(ch);
-        if (extIdx >= 0) return extAdvance(extData, extIdx);
+        if (extIdx >= 0) return packAdvance(extData, extHeaderBytes, extIdx);
         char fallback = latinFallback(ch);
         if (fallback != 0) {
             chinfo = lookupCharInfo(fallback);
             if (chinfo != null) return chinfo[ARR_XADVANCE];
         }
-        return ch < 0x20 ? 0 : 12;
+        return ch < 0x20 ? 0 : EXT_GLYPH_SIZE;
     }
 
 
@@ -289,19 +366,35 @@ public class BitmapFont {
      * @param y
      */
     public int drawChar(BufferedImage canvas, char ch, int x, int y, int rgb, int clipX, int clipY, int clipW, int clipH) {
+        if (standalonePack) {
+            int extIdx = lookupExtIndex(ch);
+            if (extIdx < 0) {
+                char fallback = latinFallback(ch);
+                if (fallback != 0) {
+                    extIdx = lookupExtIndex(fallback);
+                }
+            }
+            if (extIdx >= 0) {
+                return blitPackGlyph(extData, extHeaderBytes, extCount, extGlyphSize, extIdx,
+                        canvas.getRasterData(), canvas.getWidth(), canvas.getHeight(),
+                        x, y, rgb, clipX, clipY, clipW, clipH);
+            }
+            return ch < 0x20 ? 0 : extGlyphSize;
+        }
         short[] chinfo = lookupCharInfo(ch);
         if (chinfo == null) {
             int extIdx = lookupExtIndex(ch);
             if (extIdx >= 0) {
-                return blitExtGlyph(extData, extCount, extIdx, canvas.getRasterData(),
-                        canvas.getWidth(), canvas.getHeight(), x, y, rgb, clipX, clipY, clipW, clipH);
+                return blitPackGlyph(extData, extHeaderBytes, extCount, extGlyphSize, extIdx,
+                        canvas.getRasterData(), canvas.getWidth(), canvas.getHeight(),
+                        x, y, rgb, clipX, clipY, clipW, clipH);
             }
             char fallback = latinFallback(ch);
             if (fallback != 0) {
                 chinfo = lookupCharInfo(fallback);
             }
         }
-        if (chinfo != null) {
+        if (chinfo != null && fontShap != null) {
             int cx = x + chinfo[ARR_XOFFSET];
             int cy = y + chinfo[ARR_YOFFSET];
             int cw = chinfo[ARR_W];
@@ -332,7 +425,7 @@ public class BitmapFont {
             canvas.syncPixelsFromNative();
             return chinfo[ARR_XADVANCE];
         }
-        return ch < 0x20 ? 0 : 12;
+        return ch < 0x20 ? 0 : EXT_GLYPH_SIZE;
     }
 
     public int stringWidth(String str) {
@@ -372,14 +465,14 @@ public class BitmapFont {
     }
 
     public int getAscent() {
-        return 10;
+        return ascent;
     }
 
     public int getDescent() {
-        return 4;
+        return descent;
     }
 
     public int getHeight() {
-        return getAscent() + getDescent();
+        return ascent + descent;
     }
 }
