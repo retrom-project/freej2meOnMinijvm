@@ -4,6 +4,8 @@ import java.awt.image.BufferedImage;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Vector;
 
 import org.mini.glwrap.GLFrameBuffer;
@@ -544,28 +546,45 @@ public final class MiniJvmGraphics3DFactory implements Graphics3D.BackendFactory
         private int morphStateHash = Integer.MIN_VALUE;
     }
 
-    private static final class GeometryCacheEntry {
+    private static final class GeometryCacheKey {
         private final Mesh mesh;
         private final VertexBuffer vertices;
         private final TriangleStripArray triangles;
         private final int submeshIndex;
         private final boolean useMeshAnchor;
-        private final MeshGeometry geometry = new MeshGeometry();
+        private final int hash;
 
-        GeometryCacheEntry(RenderItem item) {
-            this.mesh = item.mesh;
-            this.vertices = item.vertices;
-            this.triangles = item.triangles;
-            this.submeshIndex = item.mesh != null ? item.submeshIndex : -1;
+        GeometryCacheKey(RenderItem item) {
             this.useMeshAnchor = item.mesh != null;
+            this.mesh = item.mesh;
+            this.submeshIndex = this.useMeshAnchor ? item.submeshIndex : -1;
+            this.vertices = this.useMeshAnchor ? null : item.vertices;
+            this.triangles = this.useMeshAnchor ? null : item.triangles;
+            if (this.useMeshAnchor) {
+                this.hash = System.identityHashCode(this.mesh) * 31 + this.submeshIndex;
+            } else {
+                this.hash = System.identityHashCode(this.vertices) * 31 + System.identityHashCode(this.triangles);
+            }
         }
 
-        private boolean matches(RenderItem item) {
-            if (useMeshAnchor) {
-                return item.mesh == mesh && item.submeshIndex == submeshIndex;
-            }
-            return item.mesh == null && item.vertices == vertices && item.triangles == triangles;
+        public int hashCode() {
+            return hash;
         }
+
+        public boolean equals(Object other) {
+            if (this == other) return true;
+            if (!(other instanceof GeometryCacheKey)) return false;
+            GeometryCacheKey key = (GeometryCacheKey) other;
+            if (useMeshAnchor != key.useMeshAnchor) return false;
+            if (useMeshAnchor) {
+                return mesh == key.mesh && submeshIndex == key.submeshIndex;
+            }
+            return vertices == key.vertices && triangles == key.triangles;
+        }
+    }
+
+    private static final class GeometryCacheEntry {
+        private final MeshGeometry geometry = new MeshGeometry();
     }
 
     private static final class SkinTriangleData {
@@ -626,8 +645,32 @@ public final class MiniJvmGraphics3DFactory implements Graphics3D.BackendFactory
         private final float[] skinLightDirections = new float[MAX_GPU_LIGHTS * 4];
         private final float[] skinLightAttenuations = new float[MAX_GPU_LIGHTS * 4];
         private final float[] skinLightSpots = new float[MAX_GPU_LIGHTS * 4];
-        private final java.util.Hashtable textureCache = new java.util.Hashtable();
-        private final Vector geometryCache = new Vector();
+        private static final int MAX_TEXTURE_CACHE = 256;
+        private static final int MAX_GEOMETRY_CACHE = 256;
+        private final LinkedHashMap<Image2D, Integer> textureCache = new LinkedHashMap<Image2D, Integer>(64, 0.75f, true) {
+            protected boolean removeEldestEntry(Map.Entry<Image2D, Integer> eldest) {
+                if (size() > MAX_TEXTURE_CACHE) {
+                    int texId = eldest.getValue().intValue();
+                    if (texId != 0) glDeleteTextures(1, new int[]{texId}, 0);
+                    return true;
+                }
+                return false;
+            }
+        };
+        private final LinkedHashMap<GeometryCacheKey, GeometryCacheEntry> geometryCache =
+                new LinkedHashMap<GeometryCacheKey, GeometryCacheEntry>(64, 0.75f, true) {
+            protected boolean removeEldestEntry(Map.Entry<GeometryCacheKey, GeometryCacheEntry> eldest) {
+                if (size() > MAX_GEOMETRY_CACHE) {
+                    MeshGeometry evicted = eldest.getValue().geometry;
+                    if (evicted.vbo[0] != 0) {
+                        glDeleteBuffers(1, evicted.vbo, 0);
+                        evicted.vbo[0] = 0;
+                    }
+                    return true;
+                }
+                return false;
+            }
+        };
         private GLFrameBuffer frameBuffer;
         private int program;
         private int skinProgram;
@@ -1499,14 +1542,15 @@ public final class MiniJvmGraphics3DFactory implements Graphics3D.BackendFactory
         }
 
         private MeshGeometry getOrCreateMeshGeometry(RenderItem item) {
-            GeometryCacheEntry entry = findGeometryCacheEntry(item);
+            GeometryCacheKey key = new GeometryCacheKey(item);
+            GeometryCacheEntry entry = geometryCache.get(key);
             MeshGeometry geometry = entry != null ? entry.geometry : null;
             boolean newKey = false;
             if (geometry == null) {
                 newKey = true;
-                entry = new GeometryCacheEntry(item);
+                entry = new GeometryCacheEntry();
                 geometry = entry.geometry;
-                geometryCache.addElement(entry);
+                geometryCache.put(key, entry);
             }
             String staleReason = newKey ? "new-key" : getGeometryStaleReason(geometry, item);
             if (staleReason != null) {
@@ -1534,16 +1578,6 @@ public final class MiniJvmGraphics3DFactory implements Graphics3D.BackendFactory
                 geometry.morphStateHash = item.mesh instanceof MorphingMesh ? computeMorphStateHash((MorphingMesh) item.mesh) : Integer.MIN_VALUE;
             }
             return geometry;
-        }
-
-        private GeometryCacheEntry findGeometryCacheEntry(RenderItem item) {
-            for (int i = 0; i < geometryCache.size(); i++) {
-                GeometryCacheEntry entry = (GeometryCacheEntry) geometryCache.elementAt(i);
-                if (entry.matches(item)) {
-                    return entry;
-                }
-            }
-            return null;
         }
 
         private String getGeometryStaleReason(MeshGeometry geometry, RenderItem item) {
@@ -2730,12 +2764,18 @@ public final class MiniJvmGraphics3DFactory implements Graphics3D.BackendFactory
 
         @SuppressWarnings("unused")
         private void deleteResources() {
-            java.util.Enumeration e = textureCache.elements();
-            while (e.hasMoreElements()) {
-                int texId = ((Integer) e.nextElement()).intValue();
-                glDeleteTextures(1, new int[]{texId}, 0);
+            for (Integer value : textureCache.values()) {
+                int texId = value.intValue();
+                if (texId != 0) glDeleteTextures(1, new int[]{texId}, 0);
             }
             textureCache.clear();
+            for (GeometryCacheEntry entry : geometryCache.values()) {
+                if (entry.geometry.vbo[0] != 0) {
+                    glDeleteBuffers(1, entry.geometry.vbo, 0);
+                    entry.geometry.vbo[0] = 0;
+                }
+            }
+            geometryCache.clear();
             if (backgroundTexture[0] != 0) {
                 glDeleteTextures(1, backgroundTexture, 0);
                 backgroundTexture[0] = 0;
@@ -2806,6 +2846,7 @@ public final class MiniJvmGraphics3DFactory implements Graphics3D.BackendFactory
                     }
                 }
             }
+            image.syncNativeToPixels();
         }
 
         void writeNativeRowsFlipped(byte[] nativePixels, int srcWidth, int srcHeight, int dstX, int dstY) {
@@ -2838,6 +2879,7 @@ public final class MiniJvmGraphics3DFactory implements Graphics3D.BackendFactory
                     }
                 }
             }
+            image.syncNativeToPixels();
         }
 
         private void blendRgbaRow(byte[] rgba, int srcOffset, int dstOffset, int pixelCount) {

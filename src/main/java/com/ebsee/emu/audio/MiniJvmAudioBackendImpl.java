@@ -30,7 +30,7 @@ public final class MiniJvmAudioBackendImpl implements MiniJvmAudioBackend {
     }
 
     public void playTone(int note, int duration, int volume) throws Exception {
-        new BrowserAudioHandle(createToneWave(note, duration, volume), duration * 1000L).start();
+        BrowserAudioHandle.playOneShotAudio(createToneWave(note, duration, volume), duration * 1000L);
     }
 
     private static boolean isMidi(byte[] data) {

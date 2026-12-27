@@ -68,6 +68,14 @@ public class BitmapFont {
      * @return
      */
     public short[] findCharInfo(char ch) {
+        short[] exact = lookupCharInfo(ch);
+        if (exact != null) return exact;
+        char fallback = latinFallback(ch);
+        return fallback != 0 ? lookupCharInfo(fallback) : null;
+    }
+
+    private short[] lookupCharInfo(char ch) {
+        if (charInfo == null || charInfo.length == 0) return null;
         int low = 0;
         int high = charInfo.length - 1;
 
@@ -83,6 +91,28 @@ public class BitmapFont {
                 return charInfo[mid]; // key found
         }
         return null;  // key not found.
+    }
+
+    private static char latinFallback(char ch) {
+        switch (ch) {
+            case '\u00c0': case '\u00c1': case '\u00c2': case '\u00c3': case '\u00c4': case '\u00c5': return 'A';
+            case '\u00c7': return 'C';
+            case '\u00c8': case '\u00c9': case '\u00ca': case '\u00cb': return 'E';
+            case '\u00cc': case '\u00cd': case '\u00ce': case '\u00cf': return 'I';
+            case '\u00d1': return 'N';
+            case '\u00d2': case '\u00d3': case '\u00d4': case '\u00d5': case '\u00d6': return 'O';
+            case '\u00d9': case '\u00da': case '\u00db': case '\u00dc': return 'U';
+            case '\u00dd': return 'Y';
+            case '\u00e0': case '\u00e1': case '\u00e2': case '\u00e3': case '\u00e4': case '\u00e5': return 'a';
+            case '\u00e7': return 'c';
+            case '\u00e8': case '\u00e9': case '\u00ea': case '\u00eb': return 'e';
+            case '\u00ec': case '\u00ed': case '\u00ee': case '\u00ef': return 'i';
+            case '\u00f1': return 'n';
+            case '\u00f2': case '\u00f3': case '\u00f4': case '\u00f5': case '\u00f6': return 'o';
+            case '\u00f9': case '\u00fa': case '\u00fb': case '\u00fc': return 'u';
+            case '\u00fd': case '\u00ff': return 'y';
+            default: return 0;
+        }
     }
 
     public int charWidth(char ch) {

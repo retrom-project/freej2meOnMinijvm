@@ -1,15 +1,22 @@
 package com.ebsee.emu.audio;
 
+import java.util.LinkedList;
+
 import org.recompile.mobile.MiniJvmAudioBackend;
 
 /**
- * Renders expensive media away from the MIDlet thread while preserving all
- * player operations issued before the rendered handle becomes available.
+ * Renders expensive media away from the MIDlet thread on a single shared
+ * worker queue (avoiding pthread pool exhaustion) while preserving all player
+ * operations issued before the rendered handle becomes available.
  */
 final class DeferredAudioHandle implements MiniJvmAudioBackend.Handle {
     interface Renderer {
         MiniJvmAudioBackend.Handle render() throws Exception;
     }
+
+    private static final Object QUEUE_LOCK = new Object();
+    private static final LinkedList<DeferredAudioHandle> QUEUE = new LinkedList<DeferredAudioHandle>();
+    private static boolean workerStarted;
 
     private MiniJvmAudioBackend.Handle delegate;
     private final Renderer renderer;
@@ -32,18 +39,45 @@ final class DeferredAudioHandle implements MiniJvmAudioBackend.Handle {
     private synchronized void beginRendering() {
         if (renderingStarted || closed) return;
         renderingStarted = true;
-        Thread worker = new Thread(new Runnable() {
-            public void run() {
-                try {
-                    install(renderer.render());
-                } catch (Throwable failure) {
-                    System.out.println("[audio] asynchronous media setup failed: " + failure);
-                }
+        enqueue(this);
+    }
+
+    private static void enqueue(DeferredAudioHandle task) {
+        synchronized (QUEUE_LOCK) {
+            QUEUE.addLast(task);
+            if (!workerStarted) {
+                workerStarted = true;
+                Thread worker = new Thread(new Runnable() {
+                    public void run() { runWorkerLoop(); }
+                }, "j2me-audio-renderer");
+                try { worker.setDaemon(true); } catch (Throwable ignored) { }
+                worker.start();
             }
-        }, "j2me-audio-renderer");
-        /* miniJVM's unstarted Thread.isAlive() is not safe in every runtime;
-           setDaemon() calls it and used to abort menu MIDI playback. */
-        worker.start();
+            QUEUE_LOCK.notifyAll();
+        }
+    }
+
+    private static void runWorkerLoop() {
+        while (true) {
+            DeferredAudioHandle task;
+            synchronized (QUEUE_LOCK) {
+                while (QUEUE.isEmpty()) {
+                    try { QUEUE_LOCK.wait(); }
+                    catch (InterruptedException ignored) { return; }
+                }
+                task = QUEUE.removeFirst();
+            }
+            if (task.isClosed()) continue;
+            try {
+                task.install(task.renderer.render());
+            } catch (Throwable failure) {
+                System.out.println("[audio] asynchronous media setup failed: " + failure);
+            }
+        }
+    }
+
+    private synchronized boolean isClosed() {
+        return closed;
     }
 
     private synchronized void install(MiniJvmAudioBackend.Handle rendered) {

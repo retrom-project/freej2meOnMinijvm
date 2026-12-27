@@ -40,7 +40,12 @@ final class BrowserAudioHandle implements MiniJvmAudioBackend.Handle {
         if (handle != 0) setVolume(handle, Math.max(0, Math.min(100, level)) / 100.0f);
     }
 
+    static void playOneShotAudio(byte[] media, long durationMicros) {
+        if (media != null && media.length > 0) playOneShot(media, durationMicros);
+    }
+
     private static native int create(byte[] media, long durationMicros);
+    private static native void playOneShot(byte[] media, long durationMicros);
     private static native void start(int handle);
     private static native void stop(int handle);
     private static native void close(int handle);

@@ -22,7 +22,8 @@ package com.mascotcapsule.micro3d.v3.base;
 import java.awt.image.BufferedImage;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
-import java.util.Hashtable;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import org.mini.glwrap.GLFrameBuffer;
 import org.mini.gui.callback.GCallBack;
@@ -93,8 +94,19 @@ public final class MiniJvmMicro3dGlBackend implements Micro3dBackend {
             uTexture, uHasSphere, uSphere, uAmbIntensity, uDirIntensity, uLightDir,
             uToonThreshold, uToonHigh, uToonLow, uBlendMode, uUseTextureAlpha;
 
-    // texture cache: TextureImpl -> GL texture name
-    private final Hashtable textureCache = new Hashtable();
+    // bounded LRU texture cache: TextureImpl -> GL texture name
+    private static final int MAX_TEXTURE_CACHE = 256;
+    private final LinkedHashMap<TextureImpl, Integer> textureCache =
+            new LinkedHashMap<TextureImpl, Integer>(64, 0.75f, true) {
+        protected boolean removeEldestEntry(Map.Entry<TextureImpl, Integer> eldest) {
+            if (size() > MAX_TEXTURE_CACHE) {
+                int texId = eldest.getValue().intValue();
+                if (texId != 0) glDeleteTextures(1, new int[]{texId}, 0);
+                return true;
+            }
+            return false;
+        }
+    };
 
     // scratch
     private final float[] mvp = new float[16];
@@ -907,6 +919,7 @@ public final class MiniJvmMicro3dGlBackend implements Micro3dBackend {
                     }
                 }
             }
+            canvas.syncNativeToPixels();
         } else {
             for (int y = y0; y < y1; y++) {
                 int srcY = y;   // no flip (see comment in fast path above)
