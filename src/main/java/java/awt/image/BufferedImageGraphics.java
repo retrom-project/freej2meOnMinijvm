@@ -69,20 +69,36 @@ class BufferedImageGraphics extends Graphics2D {
     }
 
     public synchronized void fillRect(int x, int y, int w, int h) {
-        x += transX;
-        y += transY;
-        if (x + w < 0 || y + h < 0 || x > imgW || y > imgH) {
+        if (w <= 0 || h <= 0 || clipW <= 0 || clipH <= 0) {
             return;
         }
-        int cx1 = clipX > x ? clipX : x;
-        int cy1 = clipY > y ? clipY : y;
-        int cx2 = clipX + clipW > x + w ? x + w : clipX + clipW;
-        int cy2 = clipY + clipH > y + h ? y + h : clipY + clipH;
-        int cw = cx2 - cx1;
-        int ch = cy2 - cy1;
+        long x1 = (long) x + transX;
+        long y1 = (long) y + transY;
+        long x2 = x1 + w;
+        long y2 = y1 + h;
+        if (x2 <= 0 || y2 <= 0 || x1 >= imgW || y1 >= imgH) {
+            return;
+        }
+        long cx1 = clipX > x1 ? clipX : x1;
+        long cy1 = clipY > y1 ? clipY : y1;
+        long clipEndX = (long) clipX + clipW;
+        long clipEndY = (long) clipY + clipH;
+        long cx2 = clipEndX > x2 ? x2 : clipEndX;
+        long cy2 = clipEndY > y2 ? y2 : clipEndY;
+        if (cx1 < 0) cx1 = 0;
+        if (cy1 < 0) cy1 = 0;
+        if (cx2 > imgW) cx2 = imgW;
+        if (cy2 > imgH) cy2 = imgH;
+        int cw = (int) (cx2 - cx1);
+        int ch = (int) (cy2 - cy1);
+        if (cw <= 0 || ch <= 0) {
+            return;
+        }
 
-        for (int i = cy1; i < cy2; i++) {
-            fillPixels(bimg.getRasterData(), cx1 + i * imgW, cw, curColor);
+        int[] rasterData = bimg.getRasterData();
+        int startX = (int) cx1;
+        for (int i = (int) cy1, endY = (int) cy2; i < endY; i++) {
+            fillPixels(rasterData, startX + i * imgW, cw, curColor);
         }
     }
 
@@ -330,7 +346,7 @@ class BufferedImageGraphics extends Graphics2D {
         int end = offset + length;
         if (end > str.length()) end = str.length();
 
-        int w = font.getBitmapfont().stringWidth(str);
+        int w = font.getBitmapfont().substringWidth(str, offset, end);
         int h = font.getBitmapfont().getHeight();
 
         if ((anchor & GGraphics.TOP) != 0) {
@@ -388,7 +404,7 @@ class BufferedImageGraphics extends Graphics2D {
         int end = offset + length;
         if (end > data.length) end = data.length;
 
-        int w = font.getBitmapfont().charsWidth(data);
+        int w = font.getBitmapfont().charsWidth(data, offset, end);
         int h = font.getBitmapfont().getHeight();
 
         if ((anchor & GGraphics.TOP) != 0) {
@@ -832,28 +848,11 @@ class BufferedImageGraphics extends Graphics2D {
     }
 
     public synchronized void setClip(int x, int y, int w, int h) {
-        if ((w <= 0) || (h <= 0)) {
-            clipX = clipY = clipW = clipH = 0;
-            return;
-        }
-        int x1 = x + transX;
-        int y1 = y + transY;
-        int x2 = x1 + w;
-        int y2 = y1 + h;
-
-        if (x1 < 0) x1 = 0;
-        if (y1 < 0) y1 = 0;
-        if (x1 > imgW) x1 = imgW;
-        if (y1 > imgH) y1 = imgH;
-        if (x2 < 0) x2 = 0;
-        if (y2 < 0) y2 = 0;
-        if (x2 > imgW) x2 = imgW;
-        if (y2 > imgH) y2 = imgH;
-
-        clipX = x1;
-        clipY = y1;
-        clipW = x2 - x1;
-        clipH = y2 - y1;
+        org.mini.awt.ClipMath.setClip(x, y, w, h, transX, transY, imgW, imgH, clipScratch);
+        clipX = clipScratch[0];
+        clipY = clipScratch[1];
+        clipW = clipScratch[2];
+        clipH = clipScratch[3];
     }
 
 

@@ -5,6 +5,7 @@ import org.mini.gui.callback.GCallBack;
 
 import javax.imageio.ImageIO;
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 
@@ -17,11 +18,24 @@ public class BitmapFont {
     static final String TAG_FILE = "file=";
     static final String TAG_ID = "id=";
 
+    static final int EXT_HEADER_BYTES = 8;
+    static final int EXT_ENTRY_BYTES = 4;
+    static final int EXT_GLYPH_SIZE = 12;
+    static final int EXT_GLYPH_BYTES = 24;
+
     short[][] charInfo;
 
     BufferedImage fontShap;
 
+    private String extPath;
+    private volatile boolean extLoaded;
+    private byte[] extData;
+    private int extCount;
+
     public BitmapFont(String fntPathInJar) {
+        if (fntPathInJar != null && fntPathInJar.endsWith(".fnt")) {
+            extPath = fntPathInJar.substring(0, fntPathInJar.length() - 4) + "_ext.bin";
+        }
         load(fntPathInJar);
     }
 
@@ -61,6 +75,134 @@ public class BitmapFont {
         }
     }
 
+    private void ensureExtLoaded() {
+        if (extLoaded) return;
+        synchronized (this) {
+            if (extLoaded) return;
+            try {
+                if (extPath != null) {
+                    InputStream is = null;
+                    GCallBack cb = GCallBack.getInstance();
+                    if (cb != null) {
+                        is = cb.getResourceAsStream(extPath);
+                    }
+                    if (is == null) {
+                        is = BitmapFont.class.getResourceAsStream(extPath);
+                    }
+                    if (is != null) {
+                        try {
+                            byte[] raw = readAllBytes(is);
+                            int count = parseExtHeaderCount(raw);
+                            if (count > 0) {
+                                extData = raw;
+                                extCount = count;
+                            }
+                        } finally {
+                            is.close();
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+                extData = null;
+                extCount = 0;
+            } finally {
+                extLoaded = true;
+            }
+        }
+    }
+
+    private static byte[] readAllBytes(InputStream is) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(65536);
+        byte[] buf = new byte[16384];
+        int n;
+        while ((n = is.read(buf)) > 0) {
+            out.write(buf, 0, n);
+        }
+        return out.toByteArray();
+    }
+
+    public static int parseExtHeaderCount(byte[] data) {
+        if (data == null || data.length < EXT_HEADER_BYTES) return 0;
+        if (data[0] != 'J' || data[1] != '2' || data[2] != 'F' || data[3] != '1') return 0;
+        int count = ((data[4] & 0xff) << 24)
+                | ((data[5] & 0xff) << 16)
+                | ((data[6] & 0xff) << 8)
+                | (data[7] & 0xff);
+        if (count <= 0) return 0;
+        long expected = (long) EXT_HEADER_BYTES + (long) count * (EXT_ENTRY_BYTES + EXT_GLYPH_BYTES);
+        if (expected != data.length) return 0;
+        return count;
+    }
+
+    public static int findExtIndex(byte[] data, int count, char ch) {
+        if (data == null || count <= 0) return -1;
+        int target = ch & 0xffff;
+        int low = 0;
+        int high = count - 1;
+        while (low <= high) {
+            int mid = (low + high) >>> 1;
+            int off = EXT_HEADER_BYTES + mid * EXT_ENTRY_BYTES;
+            int midVal = ((data[off] & 0xff) << 8) | (data[off + 1] & 0xff);
+            if (midVal < target) {
+                low = mid + 1;
+            } else if (midVal > target) {
+                high = mid - 1;
+            } else {
+                return mid;
+            }
+        }
+        return -1;
+    }
+
+    public static int extAdvance(byte[] data, int idx) {
+        return data[EXT_HEADER_BYTES + idx * EXT_ENTRY_BYTES + 2] & 0xff;
+    }
+
+    public static int blitExtGlyph(byte[] data, int count, int idx, int[] dst, int imgW, int imgH,
+                                   int x, int y, int rgb, int clipX, int clipY, int clipW, int clipH) {
+        int advance = extAdvance(data, idx);
+        if (dst == null || imgW <= 0 || imgH <= 0 || clipW <= 0 || clipH <= 0) {
+            return advance;
+        }
+        y += 4; // match 12txt.fnt FreeJ2ME baseline offset
+
+        long minX = clipX > 0 ? clipX : 0;
+        long minY = clipY > 0 ? clipY : 0;
+        long clipEndX = (long) clipX + clipW;
+        long clipEndY = (long) clipY + clipH;
+        long maxX = clipEndX < imgW ? clipEndX : imgW;
+        long maxY = clipEndY < imgH ? clipEndY : imgH;
+
+        long gx0 = x > minX ? x : minX;
+        long gy0 = y > minY ? y : minY;
+        long gx1 = (long) x + EXT_GLYPH_SIZE < maxX ? (long) x + EXT_GLYPH_SIZE : maxX;
+        long gy1 = (long) y + EXT_GLYPH_SIZE < maxY ? (long) y + EXT_GLYPH_SIZE : maxY;
+        if (gx0 >= gx1 || gy0 >= gy1) {
+            return advance;
+        }
+
+        int bitmapBase = EXT_HEADER_BYTES + count * EXT_ENTRY_BYTES + idx * EXT_GLYPH_BYTES;
+        int argb = 0xff000000 | (rgb & 0x00ffffff);
+        int startX = (int) gx0;
+        int endX = (int) gx1;
+        int startY = (int) gy0;
+        int endY = (int) gy1;
+        for (int py = startY; py < endY; py++) {
+            int row = py - y;
+            int rowOff = bitmapBase + (row << 1);
+            int rowBits = ((data[rowOff] & 0xff) << 8) | (data[rowOff + 1] & 0xff);
+            if (rowBits == 0) continue;
+            int dstRow = py * imgW;
+            for (int px = startX; px < endX; px++) {
+                int col = px - x;
+                if ((rowBits & (0x8000 >>> col)) != 0) {
+                    dst[dstRow + px] = argb;
+                }
+            }
+        }
+        return advance;
+    }
+
     /**
      * binary search to find the char info
      *
@@ -93,6 +235,11 @@ public class BitmapFont {
         return null;  // key not found.
     }
 
+    private int lookupExtIndex(char ch) {
+        ensureExtLoaded();
+        return findExtIndex(extData, extCount, ch);
+    }
+
     private static char latinFallback(char ch) {
         switch (ch) {
             case '\u00c0': case '\u00c1': case '\u00c2': case '\u00c3': case '\u00c4': case '\u00c5': return 'A';
@@ -116,12 +263,16 @@ public class BitmapFont {
     }
 
     public int charWidth(char ch) {
-        if (ch == 'N') {
-            int debug = 1;
-        }
-        short[] chinfo = findCharInfo(ch);
+        short[] chinfo = lookupCharInfo(ch);
         if (chinfo != null) return chinfo[ARR_XADVANCE];
-        return 12;
+        int extIdx = lookupExtIndex(ch);
+        if (extIdx >= 0) return extAdvance(extData, extIdx);
+        char fallback = latinFallback(ch);
+        if (fallback != 0) {
+            chinfo = lookupCharInfo(fallback);
+            if (chinfo != null) return chinfo[ARR_XADVANCE];
+        }
+        return ch < 0x20 ? 0 : 12;
     }
 
 
@@ -135,8 +286,18 @@ public class BitmapFont {
      * @param y
      */
     public int drawChar(BufferedImage canvas, char ch, int x, int y, int rgb, int clipX, int clipY, int clipW, int clipH) {
-
-        short[] chinfo = findCharInfo(ch);
+        short[] chinfo = lookupCharInfo(ch);
+        if (chinfo == null) {
+            int extIdx = lookupExtIndex(ch);
+            if (extIdx >= 0) {
+                return blitExtGlyph(extData, extCount, extIdx, canvas.getRasterData(),
+                        canvas.getWidth(), canvas.getHeight(), x, y, rgb, clipX, clipY, clipW, clipH);
+            }
+            char fallback = latinFallback(ch);
+            if (fallback != 0) {
+                chinfo = lookupCharInfo(fallback);
+            }
+        }
         if (chinfo != null) {
             y += 4;//fix freej2me draw error
 
@@ -160,17 +321,9 @@ public class BitmapFont {
             tx2 -= tx1;
             ty2 -= ty1;
 
-//    static public native int img_draw(byte[] imgCanvas, int canvasWidth,
-//                                      byte[] img, int imgWidth,
-//                                      int clipX, int clipY, int clipW, int clipH,
-//                                      float transformM00, float transformM01, float transformM02, float transformM10, float transformM11, float transformM12,
-//                                      float alpha,
-//                                      boolean bitmapFont, int fontRGB);
-
             GLMath.img_draw(canvas.getData().array(), canvas.getWidth(),
                     fontShap.getData().array(), fontShap.getWidth(),
                     tx1, ty1, tx2, ty2,
-//                    x + chinfo[ARR_XOFFSET], y + chinfo[ARR_YOFFSET], chinfo[ARR_W], chinfo[ARR_H],
                     1.0f, 0.0f, -(chinfo[ARR_X] - x) + chinfo[ARR_XOFFSET], 0.0f, 1.0f, -(chinfo[ARR_Y] - y) + chinfo[ARR_YOFFSET],
                     1.0f,
                     true, rgb
@@ -178,23 +331,36 @@ public class BitmapFont {
             canvas.syncPixelsFromNative();
             return chinfo[ARR_XADVANCE];
         }
-        return 0;
+        return ch < 0x20 ? 0 : 12;
     }
 
     public int stringWidth(String str) {
         if (str == null) return 0;
+        return substringWidth(str, 0, str.length());
+    }
+
+    public int substringWidth(String str, int offset, int end) {
+        if (str == null) return 0;
+        if (offset < 0) offset = 0;
+        if (end > str.length()) end = str.length();
         int w = 0;
-        for (int i = 0; i < str.length(); i++) {
+        for (int i = offset; i < end; i++) {
             w += charWidth(str.charAt(i));
         }
         return w;
     }
 
-
     public int charsWidth(char[] str) {
         if (str == null) return 0;
+        return charsWidth(str, 0, str.length);
+    }
+
+    public int charsWidth(char[] str, int offset, int end) {
+        if (str == null) return 0;
+        if (offset < 0) offset = 0;
+        if (end > str.length) end = str.length;
         int w = 0;
-        for (int i = 0; i < str.length; i++) {
+        for (int i = offset; i < end; i++) {
             w += charWidth(str[i]);
         }
         return w;
