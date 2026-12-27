@@ -46,12 +46,12 @@ final class DeferredAudioHandle implements MiniJvmAudioBackend.Handle {
         synchronized (QUEUE_LOCK) {
             QUEUE.addLast(task);
             if (!workerStarted) {
-                workerStarted = true;
                 Thread worker = new Thread(new Runnable() {
                     public void run() { runWorkerLoop(); }
                 }, "j2me-audio-renderer");
                 try { worker.setDaemon(true); } catch (Throwable ignored) { }
                 worker.start();
+                workerStarted = true;
             }
             QUEUE_LOCK.notifyAll();
         }

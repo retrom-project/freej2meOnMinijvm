@@ -14,6 +14,8 @@ import java.util.List;
 
 public class EmuForm extends GForm implements GChildrenListener {
     J2meEmu app;
+    private boolean shiftEightAsStar;
+    private boolean shiftThreeAsPound;
     final static float LCD_W = 240f, LCD_H = 320f;
     String[] NUM_TAG = {
             "1", "abc 2", "def 3",//
@@ -218,13 +220,29 @@ public class EmuForm extends GForm implements GChildrenListener {
             return;
         }
         boolean pressed = action != Glfw.GLFW_RELEASE;
-        if ((mods & Glfw.GLFW_MOD_SHIFT) != 0) {
-            if (key == Glfw.GLFW_KEY_8) {
-                dispathKeyEvent(pressed, KeyEvent.VK_E, '*', KeyEvent.KEY_LOCATION_NUMPAD);
+        if (key == Glfw.GLFW_KEY_8) {
+            if (pressed) {
+                if ((mods & Glfw.GLFW_MOD_SHIFT) != 0 || (action == Glfw.GLFW_REPEAT && shiftEightAsStar)) {
+                    shiftEightAsStar = true;
+                    dispathKeyEvent(true, KeyEvent.VK_E, '*', KeyEvent.KEY_LOCATION_NUMPAD);
+                    return;
+                }
+            } else if (shiftEightAsStar) {
+                shiftEightAsStar = false;
+                dispathKeyEvent(false, KeyEvent.VK_E, '*', KeyEvent.KEY_LOCATION_NUMPAD);
                 return;
             }
-            if (key == Glfw.GLFW_KEY_3) {
-                dispathKeyEvent(pressed, KeyEvent.VK_R, '#', KeyEvent.KEY_LOCATION_NUMPAD);
+        }
+        if (key == Glfw.GLFW_KEY_3) {
+            if (pressed) {
+                if ((mods & Glfw.GLFW_MOD_SHIFT) != 0 || (action == Glfw.GLFW_REPEAT && shiftThreeAsPound)) {
+                    shiftThreeAsPound = true;
+                    dispathKeyEvent(true, KeyEvent.VK_R, '#', KeyEvent.KEY_LOCATION_NUMPAD);
+                    return;
+                }
+            } else if (shiftThreeAsPound) {
+                shiftThreeAsPound = false;
+                dispathKeyEvent(false, KeyEvent.VK_R, '#', KeyEvent.KEY_LOCATION_NUMPAD);
                 return;
             }
         }
@@ -403,12 +421,12 @@ public class EmuForm extends GForm implements GChildrenListener {
                     mouseListener.mousePressed(mouseEvent);
                 }
             } else if (phase == Glfm.GLFMTouchPhaseEnded) {
-                if (f.getPeer().isInArea(x, y)) {
-                    MouseEvent mouseEvent = new MouseEvent(f, MouseEvent.MOUSE_RELEASED, System.currentTimeMillis(), 0,
-                            (int) (x - f.getPeer().getX()), (int) (y - f.getPeer().getY()), x, y,
-                            1, false, MouseEvent.BUTTON1);
-                    mouseListener.mouseReleased(mouseEvent);
-                }
+                int relX = Math.max(0, Math.min((int) f.getPeer().getW() - 1, (int) (x - f.getPeer().getX())));
+                int relY = Math.max(0, Math.min((int) f.getPeer().getH() - 1, (int) (y - f.getPeer().getY())));
+                MouseEvent mouseEvent = new MouseEvent(f, MouseEvent.MOUSE_RELEASED, System.currentTimeMillis(), 0,
+                        relX, relY, x, y,
+                        1, false, MouseEvent.BUTTON1);
+                mouseListener.mouseReleased(mouseEvent);
             }
         }));
         super.touchEvent(touchid, phase, x, y);
@@ -444,16 +462,17 @@ public class EmuForm extends GForm implements GChildrenListener {
     @Override
     public boolean dragEvent(int button, float dx, float dy, float x, float y) {
         GFrame curFrame = findJ2meFrame((int) x, (int) y);
+        if (curFrame == null) curFrame = getCurFrame();
         if (curFrame != null && curFrame.getAttachment() instanceof Frame) {
             AWTManager.iterAwtComponentAndProcess(curFrame, f -> f.getMouseMotionListeners().forEach(mouseListener -> {
-                if (f.getPeer().isInArea(x, y)) {
-                    int relX = (int) (x - f.getPeer().getX());
-                    int relY = (int) (y - f.getPeer().getY());
-                    MouseEvent mouseEvent = new MouseEvent(f, MouseEvent.MOUSE_DRAGGED, System.currentTimeMillis(), 0,
-                            relX, relY, (int) x, (int) y,
-                            1, false, MouseEvent.BUTTON1);
-                    mouseListener.mouseDragged(mouseEvent);
-                }
+                int maxX = Math.max(0, (int) f.getPeer().getW() - 1);
+                int maxY = Math.max(0, (int) f.getPeer().getH() - 1);
+                int relX = Math.max(0, Math.min(maxX, (int) (x - f.getPeer().getX())));
+                int relY = Math.max(0, Math.min(maxY, (int) (y - f.getPeer().getY())));
+                MouseEvent mouseEvent = new MouseEvent(f, MouseEvent.MOUSE_DRAGGED, System.currentTimeMillis(), 0,
+                        relX, relY, (int) x, (int) y,
+                        1, false, MouseEvent.BUTTON1);
+                mouseListener.mouseDragged(mouseEvent);
             }));
         }
         return super.dragEvent(button, dx, dy, x, y);
