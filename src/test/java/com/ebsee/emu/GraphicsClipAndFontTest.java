@@ -3,6 +3,8 @@ package com.ebsee.emu;
 import org.mini.awt.ClipMath;
 
 import java.awt.Color;
+import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.image.BitmapFont;
@@ -89,8 +91,8 @@ public final class GraphicsClipAndFontTest {
         int[] dst = new int[20 * 20];
         int adv = BitmapFont.blitExtGlyph(synthetic, count, idx0, dst, 20, 20, 2, 1, 0x00112233, 2, 0, 8, 20);
         assertEq("blit advance", adv, 12);
-        assertEq("col0 drawn", dst[5 * 20 + 2], 0xff112233);
-        assertEq("col11 clipped out", dst[5 * 20 + 13], 0);
+        assertEq("col0 drawn", dst[1 * 20 + 2], 0xff112233);
+        assertEq("col11 clipped out", dst[1 * 20 + 13], 0);
 
         InputStream is = GraphicsClipAndFontTest.class.getResourceAsStream("/12txt_ext.bin");
         if (is == null) {
@@ -143,10 +145,57 @@ public final class GraphicsClipAndFontTest {
         assertEq("g2 bottom bar pixel", img.getRGB(5, 76), 0xff445566);
     }
 
+    private static int[] findInkYBounds(BufferedImage img, int x0, int x1) {
+        int minY = Integer.MAX_VALUE;
+        int maxY = Integer.MIN_VALUE;
+        for (int y = 0; y < img.getHeight(); y++) {
+            for (int x = x0; x < x1; x++) {
+                if ((img.getRGB(x, y) & 0x00ffffff) != 0) {
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            }
+        }
+        return new int[]{minY, maxY};
+    }
+
+    private static void verifyFontBaselineAndAnchors() {
+        BufferedImage img = new BufferedImage(80, 64, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        Font f = new Font(Font.SANS_SERIF, Font.PLAIN, 12);
+        g.setFont(f);
+        FontMetrics fm = g.getFontMetrics();
+        int ascent = fm.getAscent();
+        int descent = fm.getDescent();
+        int height = fm.getHeight();
+        assertEq("ascent", ascent, 10);
+        assertEq("descent", descent, 4);
+        assertEq("height", height, 14);
+        assertEq("ascent+descent=height", ascent + descent, height);
+
+        // '\u958b' is rendered via pure-Java 12txt_ext.bin (12x12 CJK glyph).
+        g.setColor(new Color(0xffffffff, true));
+        // TOP anchor at Y=20 -> PlatformGraphics passes baselineY = Y + ascent.
+        g.drawString("\u958b", 4, 20 + ascent);
+        int[] topBounds = findInkYBounds(img, 4, 20);
+        if (topBounds[0] < 20 || topBounds[1] >= 20 + 12) {
+            throw new AssertionError("TOP glyph out of [20, 32): [" + topBounds[0] + ", " + topBounds[1] + "]");
+        }
+
+        // BOTTOM anchor at Y=40 -> PlatformGraphics passes baselineY = Y + ascent - height.
+        // Ink must sit inside [40 - 14, 40 - 2) leaving 2px descent margin above Y=40.
+        g.drawString("\u958b", 32, 40 + ascent - height);
+        int[] bottomBounds = findInkYBounds(img, 32, 48);
+        if (bottomBounds[0] < 40 - height || bottomBounds[1] >= 40 - 2) {
+            throw new AssertionError("BOTTOM glyph out of [26, 38): [" + bottomBounds[0] + ", " + bottomBounds[1] + "]");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         verifyClipOverflow();
         verifyExtFontBinary();
         verifyIndependentGraphicsContexts();
+        verifyFontBaselineAndAnchors();
         System.out.println("GRAPHICS_CLIP_AND_FONT_VERIFIED");
     }
 }

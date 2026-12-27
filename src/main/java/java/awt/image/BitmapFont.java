@@ -40,8 +40,12 @@ public class BitmapFont {
     }
 
     private void load(String fntPathInJar) {
+        if (fntPathInJar == null) return;
+        GCallBack cb = GCallBack.getInstance();
+        if (cb == null) return;
         try {
-            InputStream is = GCallBack.getInstance().getResourceAsStream(fntPathInJar);
+            InputStream is = cb.getResourceAsStream(fntPathInJar);
+            if (is == null) return;
             BufferedReader reader = new BufferedReader(new InputStreamReader(is));
             String line;
             int index = 0;
@@ -164,7 +168,6 @@ public class BitmapFont {
         if (dst == null || imgW <= 0 || imgH <= 0 || clipW <= 0 || clipH <= 0) {
             return advance;
         }
-        y += 4; // match 12txt.fnt FreeJ2ME baseline offset
 
         long minX = clipX > 0 ? clipX : 0;
         long minY = clipY > 0 ? clipY : 0;
@@ -299,8 +302,6 @@ public class BitmapFont {
             }
         }
         if (chinfo != null) {
-            y += 4;//fix freej2me draw error
-
             int cx = x + chinfo[ARR_XOFFSET];
             int cy = y + chinfo[ARR_YOFFSET];
             int cw = chinfo[ARR_W];
@@ -367,11 +368,18 @@ public class BitmapFont {
     }
 
     public int charHeight(char ch) {
-        return 12;
+        return getHeight();
     }
 
+    public int getAscent() {
+        return 10;
+    }
+
+    public int getDescent() {
+        return 4;
+    }
 
     public int getHeight() {
-        return 12;
+        return getAscent() + getDescent();
     }
 }
