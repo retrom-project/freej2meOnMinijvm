@@ -45,7 +45,10 @@ public abstract class Graphics {
     }
 
     public void setFont(Font awtFont) {
-        this.font = awtFont;
+        if (this.font != awtFont) {
+            this.font = awtFont;
+            this.fontMetrics = null;
+        }
     }
 
     public Font getFont() {
@@ -53,7 +56,7 @@ public abstract class Graphics {
     }
 
     public FontMetrics getFontMetrics() {
-        if (fontMetrics == null) {
+        if (fontMetrics == null || fontMetrics.font != font) {
             fontMetrics = new FontMetrics(font);
         }
         return fontMetrics;

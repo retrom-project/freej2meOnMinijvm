@@ -43,17 +43,36 @@ public class Font {
     static Map<String, BitmapFont> fonts = new HashMap<>();
 
 
+    static final int LARGE_BITMAP_THRESHOLD = 14;
+    static final String SMALL_FONT_RESOURCE = "/12txt.fnt";
+    static final String LARGE_FONT_RESOURCE = "/16txt.bin";
+
     public Font(String name, int style, int size) {
         this.name = name;
         this.style = (style & ~0x03) == 0 ? style : 0;
         this.size = size;
         this.pointSize = size;
-        bitmapfont = fonts.get(name);
-        if (bitmapfont == null) {
-            bitmapfont = new BitmapFont("/12txt.fnt");
-            fonts.put(name, bitmapfont);
-        }
+        bitmapfont = resolveBitmapFont(size);
         if (bitmapfont == null) throw new RuntimeException("Create font error " + name);
+    }
+
+    private static BitmapFont resolveBitmapFont(int size) {
+        String key = (size >= LARGE_BITMAP_THRESHOLD) ? LARGE_FONT_RESOURCE : SMALL_FONT_RESOURCE;
+        BitmapFont bf = fonts.get(key);
+        if (bf != null) {
+            return bf;
+        }
+        bf = new BitmapFont(key);
+        if (LARGE_FONT_RESOURCE.equals(key) && !bf.hasPackData()) {
+            BitmapFont fallback = fonts.get(SMALL_FONT_RESOURCE);
+            if (fallback == null) {
+                fallback = new BitmapFont(SMALL_FONT_RESOURCE);
+                fonts.put(SMALL_FONT_RESOURCE, fallback);
+            }
+            return fallback;
+        }
+        fonts.put(key, bf);
+        return bf;
     }
 
     private Font(Map attributes, boolean created) {
@@ -67,10 +86,7 @@ public class Font {
     }
 
     public Font deriveFont(int style, float size) {
-        Hashtable newAttributes = new Hashtable();
-        this.style = style;
-        this.size = (int) size;
-        return new Font(newAttributes, createdFont);
+        return new Font(this.name, style, Math.round(size));
     }
 
     public Font deriveFont(Map attributes) {
@@ -78,9 +94,10 @@ public class Font {
             return this;
         }
 
-        Hashtable newAttrs = new Hashtable(getAttributes());
-
-        return new Font(newAttrs, createdFont);
+        Font derived = new Font(this.name, this.style, this.size);
+        derived.fRequestedAttributes.putAll(this.fRequestedAttributes);
+        derived.fRequestedAttributes.putAll(attributes);
+        return derived;
     }
 
     public int getSize() {

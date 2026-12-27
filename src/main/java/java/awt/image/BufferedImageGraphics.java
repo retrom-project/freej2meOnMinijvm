@@ -348,12 +348,13 @@ class BufferedImageGraphics extends Graphics2D {
 
         int w = font.getBitmapfont().substringWidth(str, offset, end);
         int h = font.getBitmapfont().getHeight();
+        int ascent = font.getBitmapfont().getAscent();
 
         if ((anchor & GGraphics.TOP) != 0) {
         } else if ((anchor & GGraphics.VCENTER) != 0) {
             y -= h / 2;
         } else if ((anchor & GGraphics.BASELINE) != 0) {
-            y -= h;
+            y -= ascent;
         } else {//bottom
             y -= h;
         }
@@ -377,12 +378,13 @@ class BufferedImageGraphics extends Graphics2D {
         y += transY;
         int w = font.getBitmapfont().charWidth(character);
         int h = font.getBitmapfont().getHeight();
+        int ascent = font.getBitmapfont().getAscent();
 
         if ((anchor & GGraphics.TOP) != 0) {
         } else if ((anchor & GGraphics.VCENTER) != 0) {
             y -= h / 2;
         } else if ((anchor & GGraphics.BASELINE) != 0) {
-            y -= h;
+            y -= ascent;
         } else {//bottom
             y -= h;
         }
@@ -406,12 +408,13 @@ class BufferedImageGraphics extends Graphics2D {
 
         int w = font.getBitmapfont().charsWidth(data, offset, end);
         int h = font.getBitmapfont().getHeight();
+        int ascent = font.getBitmapfont().getAscent();
 
         if ((anchor & GGraphics.TOP) != 0) {
         } else if ((anchor & GGraphics.VCENTER) != 0) {
             y -= h / 2;
         } else if ((anchor & GGraphics.BASELINE) != 0) {
-            y -= h;
+            y -= ascent;
         } else {//bottom
             y -= h;
         }
@@ -971,6 +974,7 @@ class BufferedImageGraphics extends Graphics2D {
     }
 
     public void setColor(Color color) {
+        if (color == null) return;
         super.setColor(color);
         curColor = color.getRGB();
     }

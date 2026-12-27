@@ -16,11 +16,11 @@ public class FontMetrics {
     }
 
     public int getAscent() {
-        return getHeight() - getDescent();
+        return font.bitmapfont.getAscent();
     }
 
     public int getDescent() {
-        return Math.max(1, getHeight() / 4);
+        return font.bitmapfont.getDescent();
     }
 
     public int getLeading() {
